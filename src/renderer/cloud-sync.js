@@ -146,7 +146,7 @@
         // A detail (name, cover, description...) keeps the side that changed it; this PC wins a tie.
         merged[k] = (b && same(p[k], b[k]) && k in c) ? c[k] : (k in p ? p[k] : c[k]);
       });
-      merged.tracks = mergeSongs(p.tracks, c.tracks, b ? (b.tracks || []) : null, false);
+      merged.tracks = mergeSongs(p.tracks, c.tracks, b ? (b.tracks || []) : null, true);
       out.push(merged);
     }
     for (const c of C) {

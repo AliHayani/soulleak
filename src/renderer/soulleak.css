@@ -1997,8 +1997,8 @@ body .track-row .track-row-actions > button.btn-row-queue.btn-icon-pill:not(.btn
 .btn-row-queue.is-queued .i-done { display: block; }
 .btn-row-queue.is-queued { color: var(--sl-accent-soft); }
 /* A queued song keeps its check visible even when the row isn't hovered. */
-.track-row:has(.btn-row-queue.is-queued) .track-row-actions { opacity: 1; }
-.track-row:has(.btn-row-queue.is-queued):not(:hover) .track-row-actions > button:not(.btn-row-queue) { opacity: 0; }
+.track-row:is(.has-queued, .btn-row-queue.is-queued) .track-row-actions { opacity: 1; }
+.track-row:is(.has-queued, .btn-row-queue.is-queued):not(:hover) .track-row-actions > button:not(.btn-row-queue) { opacity: 0; }
 
 /* ---- Up Next button ---- */
 .ob-upnext-btn { position: relative; }
@@ -4044,13 +4044,13 @@ html.force-reduced-motion .sl-hero-fx i { animation: none !important; }
 
 /* ---- Home lighting: on Home the glow comes from the first "For you" cover (locked until a refresh),
    everywhere else from the playing song. ---- */
-body.theme-dark.sl-home-amb #main-content:has(#view-discover.active) {
+body.theme-dark.sl-home-amb #main-content:is([data-active-view="discover"], #view-discover.active) {
   --sl-amb-1: var(--sl-home-1);
   --sl-amb-2: var(--sl-home-2);
   --sl-amb-a: 1;
 }
 /* Advanced > "Ambient light on home page" off: no glow on Home at all. */
-body.theme-dark.sl-home-amb-off #main-content:has(#view-discover.active) { --sl-amb-a: 0 !important; }
+body.theme-dark.sl-home-amb-off #main-content:is([data-active-view="discover"], #view-discover.active) { --sl-amb-a: 0 !important; }
 
 /* ---- Settings > Account: Accounts panel (accounts.js) ---- */
 .sl-accounts {

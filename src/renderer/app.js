@@ -255,6 +255,20 @@ const HomeCache = {
 window.HomeCache = HomeCache;
 
 document.addEventListener('DOMContentLoaded', async () => {
+  // While the app starts, the functions that measure the page wait and run once at the end. Each of them used to
+  // make the browser lay out the whole page again, several times before the window was ready to use.
+  let bootingUi = true;
+  function finishBootLayout() {
+    if (!bootingUi) return;
+    bootingUi = false;
+    clearTimeout(bootLayoutTimer);
+    refreshCachedThemeColors();
+    resizeCanvases();
+    updateNavIndicator(false);
+    updatePresetsFade();
+    updateCoverAnimVisibility();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => updateNavIndicator(false));
+  }
   var activeStreamRecovery = null;
   var state = { vibeTracks: [] };
   var myWaveCurrentTracks = [];
@@ -897,33 +911,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     }
     if (playlistsChanged) localStorage.setItem('devsize_playlists', JSON.stringify(state.playlists));
-    if (localStorage.getItem('sl_addedat_v2') !== '1') {
-      // Imports used to stamp a whole list within the same few milliseconds, in list
-      // order, so "newest" showed the oldest song first. Runs of 3+ tracks stamped
-      // within 50 ms of each other are one import: re-stamp them so index 0 is the
-      // newest. Songs added one at a time keep their own time.
-      const fixTies = (tracks) => {
-        if (!Array.isArray(tracks)) return tracks;
-        let changed = false;
-        const out = tracks.slice();
-        let i = 0;
-        while (i < out.length) {
-          let j = i + 1;
-          while (j < out.length && out[j] && out[j - 1] && typeof out[j].addedAt === 'number' && typeof out[j - 1].addedAt === 'number'
-            && Math.abs(out[j].addedAt - out[j - 1].addedAt) < 50) j++;
-          if (j - i >= 3) {
-            let top = -Infinity;
-            for (let k = i; k < j; k++) top = Math.max(top, out[k].addedAt);
-            for (let k = i; k < j; k++) {
-              const want = top - (k - i);
-              if (out[k].addedAt !== want) { out[k] = { ...out[k], addedAt: want }; changed = true; }
-            }
-          }
-          i = j;
-        }
-        return changed ? out : tracks;
-      };
-      const favs = fixTies(state.favorites);
+    if (localStorage.getItem('sl_addedat_v3') !== '1') {
+      const favs = fixImportDates(state.favorites);
       if (favs !== state.favorites) {
         state.favorites = favs;
         localStorage.setItem('devsize_favorites', JSON.stringify(state.favorites));
@@ -931,11 +920,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       let plFixed = false;
       for (const pl of state.playlists) {
         if (!pl || !Array.isArray(pl.tracks)) continue;
-        const tracks = fixTies(pl.tracks);
+        const tracks = fixImportDates(pl.tracks);
         if (tracks !== pl.tracks) { pl.tracks = tracks; plFixed = true; }
       }
       if (plFixed) localStorage.setItem('devsize_playlists', JSON.stringify(state.playlists));
-      localStorage.setItem('sl_addedat_v2', '1');
+      localStorage.setItem('sl_addedat_v3', '1');
     }
   }
 
@@ -950,6 +939,16 @@ document.addEventListener('DOMContentLoaded', async () => {
       console.warn('Failed to get server port:', e);
     }
   }
+
+  // Let the first picture appear before the rest of startup (the timer covers a window that isn't being drawn).
+  await new Promise((resolve) => {
+    const t = setTimeout(resolve, 120);
+    requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); resolve(); }, 0));
+  });
+
+  // Measure the page even if something below fails. Started after the last wait in startup: any earlier, a slow PC
+  // could run it before the variables it uses exist.
+  const bootLayoutTimer = setTimeout(finishBootLayout, 4000);
 
   checkToolsStatus(true);
 
@@ -1389,6 +1388,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   let cachedDimColor = '';
   let animationFrameId = null;
   function refreshCachedThemeColors() {
+    if (bootingUi) return;
     const btn = document.getElementById('btn-play-pause');
     const btnBg = btn ? getComputedStyle(btn).backgroundColor : '';
     const bodyStyle = getComputedStyle(document.body);
@@ -2913,6 +2913,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   function resizeCanvases() {
+    if (bootingUi) return;
     const dpr = window.devicePixelRatio || 1;
     if (el.scrubberTrack) {
       let scrubberCanvas = document.getElementById('squiggly-canvas');
@@ -9260,6 +9261,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.updateFade = updateFade;
 
   function updatePresetsFade() {
+    if (bootingUi) return;
     updateFade(document.getElementById('presets-container'));
   }
 
@@ -10532,16 +10534,11 @@ document.addEventListener('DOMContentLoaded', async () => {
               const moreData = await res.json();
               if (moreData && moreData.success && Array.isArray(moreData.tracks) && moreData.tracks.length > 0) {
                 const moreTracks = moreData.tracks;
-                const currentCanonicalId = state.currentTrack ? getTrackCanonicalId(state.currentTrack) : '';
-                const startIdx = (state.searchResults || []).length;
-                state.searchResults = (state.searchResults || []).concat(moreTracks);
+                // Same array the list was rendered from: rows it doesn't know about vanish on the next scroll.
+                state.searchResults.push(...moreTracks);
                 if (el.searchTracksList) {
-                  const fragment = document.createDocumentFragment();
-                  moreTracks.forEach((t, i) => {
-                    const row = createTrackRow(t, startIdx + i, currentCanonicalId, 'search', state.searchResults, el.searchTracksList);
-                    fragment.appendChild(row);
-                  });
-                  el.searchTracksList.appendChild(fragment);
+                  el.searchTracksList._lastEndIndex = -1;
+                  el.searchTracksList._vScrollHandler();
                   if (typeof applySearchFilter === 'function') applySearchFilter(currentSearchFilter);
                 }
                 state.searchOffset += moreTracks.length;
@@ -11294,6 +11291,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
+  // Ids of every favorite, set only while renderTracks draws a batch of rows: one lookup per row instead of a walk
+  // through the whole favorites list.
+  let listFavIds = null;
+
   function createTrackRow(track, idx, currentCanonicalId, context, tracks, container) {
       if (track && track.artist) track.artist = stripYoutubeTopic(track.artist);
       applyTrackRenames(track);
@@ -11305,6 +11306,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (state.selectedTracks && state.selectedTracks.has(selKey)) {
         row.classList.add('track-selected');
       }
+      if (context !== 'queue' && userQueuedIndexOf(track) >= 0) row.classList.add('has-queued');
       const canonicalId = getTrackCanonicalId(track);
       row.dataset.canonicalId = canonicalId;
       row.dataset.trackIndex = String(idx);
@@ -11330,7 +11332,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
       }
 
-      const isFav = state.favorites.some(f => isSameTrack(f, track));
+      const isFav = listFavIds ? listFavIds.has(canonicalId) : state.favorites.some(f => isSameTrack(f, track));
       const rowThumb = getTrackThumbUrl(track);
       const isAlbum = context === 'album';
       const index = (isAlbum && track.no) ? (Number(track.no) - 1) : idx;
@@ -11641,18 +11643,41 @@ document.addEventListener('DOMContentLoaded', async () => {
       container._lastEndIndex = endIndex;
       
       const currentCanonicalId = state.currentTrack ? getTrackCanonicalId(state.currentTrack) : '';
-      const fragment = document.createDocumentFragment();
-      for (let idx = startIndex; idx < endIndex; idx++) {
-         const track = tracks[idx];
-         const row = createTrackRow(track, idx, currentCanonicalId, context, tracks, container);
-         if (container._hasInitialRendered) row.style.animation = 'none';
-         fragment.appendChild(row);
+
+      // Rows still in range stay in the page; only the few entering or leaving it change. Rebuilding all of them
+      // every few songs is what made scrolling stutter. (A re-render of the list empties it first, so these rows
+      // always come from this same list.)
+      const kept = new Map();
+      for (const node of Array.from(container.children)) {
+        const i = node.classList.contains('track-row') ? Number(node.dataset.trackIndex) : -1;
+        if (i >= startIndex && i < endIndex && node._trackData === tracks[i] && !kept.has(i)) {
+          node.style.animation = 'none'; // the :nth-child entrance delays shift as rows come and go
+          kept.set(i, node);
+        } else {
+          node.remove();
+        }
       }
-      
-      container.innerHTML = '';
+      listFavIds = new Set(state.favorites.map(getTrackCanonicalId));
+      try {
+        let next = container.firstChild;
+        for (let idx = startIndex; idx < endIndex; idx++) {
+          const old = kept.get(idx);
+          if (old) {
+            const heart = old.querySelector('.btn-row-fav svg');
+            if (heart) heart.setAttribute('fill', listFavIds.has(old.dataset.canonicalId) ? 'currentColor' : 'none');
+            if (old === next) next = next.nextSibling;
+            else container.insertBefore(old, next);
+            continue;
+          }
+          const row = createTrackRow(tracks[idx], idx, currentCanonicalId, context, tracks, container);
+          if (container._hasInitialRendered) row.style.animation = 'none';
+          container.insertBefore(row, next);
+        }
+      } finally {
+        listFavIds = null;
+      }
       container.style.paddingTop = `${startIndex * itemHeight}px`;
       container.style.paddingBottom = `${(tracks.length - endIndex) * itemHeight}px`;
-      container.appendChild(fragment);
       container._hasInitialRendered = true;
       highlightPlayingRow();
     }
@@ -13965,12 +13990,9 @@ function renderClickableArtists(container, rawArtist, hintTrack = null) {
 
         item.addEventListener('click', () => {
           if (Array.isArray(track)) {
-            let addedCount = 0;
+            const addedCount = track.length;
             if (!Array.isArray(pl.tracks)) pl.tracks = [];
-            track.forEach(t => {
-              pl.tracks.push(stampAddedAt(t));
-              addedCount++;
-            });
+            pl.tracks.unshift(...stampAddedAtBatch(track));
             localStorage.setItem('devsize_playlists', JSON.stringify(state.playlists));
             renderPlaylistsList();
             if (state.currentView === 'playlist-detail' && state.currentPlaylistId === pl.id) {
@@ -13979,7 +14001,7 @@ function renderClickableArtists(container, rawArtist, hintTrack = null) {
             showToast(`Added ${addedCount} tracks to "${pl.name}"`, 'success');
             clearTrackSelection();
           } else if (track) {
-            pl.tracks.push(stampAddedAt(track));
+            pl.tracks.unshift(stampAddedAt(track));
             localStorage.setItem('devsize_playlists', JSON.stringify(state.playlists));
             renderPlaylistsList();
             if (state.currentView === 'playlist-detail' && state.currentPlaylistId === pl.id) {
@@ -14096,6 +14118,22 @@ function renderClickableArtists(container, rawArtist, hintTrack = null) {
   }
   window.openSettingsModal = openSettingsModal;
   window.closeSettingsModal = closeSettingsModal;
+
+  // The open view, as an attribute the CSS can read. ":has(#view-x.active)" on the scroll area made the browser
+  // re-check styles across the page each time a song row scrolled in.
+  (function trackActiveView() {
+    const main = document.getElementById('main-content');
+    if (!main) return;
+    const views = Array.from(main.querySelectorAll('[id^="view-"]'));
+    const sync = () => {
+      const on = views.find((v) => v.classList.contains('active'));
+      const name = on ? on.id.slice(5) : '';
+      if (main.dataset.activeView !== name) main.dataset.activeView = name;
+    };
+    const watcher = new MutationObserver(sync);
+    views.forEach((v) => watcher.observe(v, { attributes: true, attributeFilter: ['class'] }));
+    sync();
+  })();
 
   // sync: apply the change in this frame instead of the next (view transitions need the DOM updated right away).
   function switchView(viewName, { sync = false } = {}) {
@@ -14219,6 +14257,7 @@ function renderClickableArtists(container, rawArtist, hintTrack = null) {
   }
   let stackRetry = false;
   function refreshStacks() {
+    if (bootingUi) return;
     const sNav = document.querySelector('.sidebar-nav');
     if (sNav) {
       const all = [...sNav.querySelectorAll('.nav-item')];
@@ -14372,13 +14411,13 @@ function moveNavIndicator(targetBtn, animate = true) {
 }
 
 function updateNavIndicator(animate) {
+  if (bootingUi) return;
   refreshStacks();
   const active = document.querySelector('.sidebar-nav .nav-item.active');
   moveNavIndicator(active, animate);
 }
 
   window.addEventListener('resize', () => updateNavIndicator(false));
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => updateNavIndicator(false));
   const sidebarNavElem = document.querySelector('.sidebar-nav');
   if (sidebarNavElem) {
     refreshStacks();
@@ -17346,6 +17385,7 @@ function bindCoverHoldZoom(wrapEl) {
   }
 
   function updateCoverAnimVisibility() {
+    if (bootingUi) return;
     const isHidden = document.hidden || document.body.classList.contains('hidden-window');
     const playbar = el.playbar || document.getElementById('playbar');
     const isBarHidden = playbar && playbar.offsetParent === null;
@@ -18966,6 +19006,7 @@ function bindCoverHoldZoom(wrapEl) {
       const row = btn.closest('.track-row');
       const queued = !!(row && row._trackData) && userQueuedIndexOf(row._trackData) >= 0;
       btn.classList.toggle('is-queued', queued);
+      if (row) row.classList.toggle('has-queued', queued);
       btn.title = queued ? 'Remove from queue' : 'Add to queue';
       btn.setAttribute('aria-label', btn.title);
     });
@@ -20232,7 +20273,7 @@ function bindCoverHoldZoom(wrapEl) {
         if (pl.tracks.some((t) => isSameTrack(t, cur))) { showToast(`Already in "${pl.name}"`, 'info'); return; }
         const copy = {};
         Object.keys(cur).forEach((k) => { if (!k.startsWith('_')) copy[k] = cur[k]; });
-        pl.tracks.push(stampAddedAt(copy));
+        pl.tracks.unshift(stampAddedAt(copy));
         localStorage.setItem('devsize_playlists', JSON.stringify(state.playlists));
         renderPlaylistsList();
         if (state.currentView === 'playlist-detail' && state.currentPlaylistId === pl.id) openPlaylistDetail(pl.id);
@@ -22180,8 +22221,7 @@ function bindCoverHoldZoom(wrapEl) {
             cover: thumb,
             url: t.url || '',
             searchQuery: `${cleanArtistMain} ${cleanTitleNoFeat}`.trim(),
-            platform: srcPlat,
-            addedAt: Date.now()
+            platform: srcPlat
           });
         } else {
           const hasDirectUrl = t.url && /^https?:\/\//i.test(t.url);
@@ -22200,8 +22240,7 @@ function bindCoverHoldZoom(wrapEl) {
             cover: thumb,
             url: hasDirectUrl ? t.url : '',
             searchQuery: `${cleanArtistMain} ${cleanTitleNoFeat}`.trim(),
-            platform: 'ytmusic',
-            addedAt: Date.now()
+            platform: 'ytmusic'
           });
         }
       }
@@ -23367,9 +23406,9 @@ function bindCoverHoldZoom(wrapEl) {
         globalCompleted += likesToImport.length;
         totalFoundCount += foundLikes.length;
         let addedFav = false;
-        for (const track of foundLikes) {
+        for (const track of stampAddedAtBatch(foundLikes)) {
           if (!state.favorites.some(f => isSameTrack(f, track))) {
-            state.favorites.push(stampAddedAt(track));
+            state.favorites.push(track);
             addedFav = true;
           }
         }
@@ -23941,9 +23980,9 @@ function bindCoverHoldZoom(wrapEl) {
         if (likesToImport.length > 0) {
           const foundLikes = await matchSpotifyTracks(likesToImport, 'Liked Songs');
           let addedFav = false;
-          for (const track of foundLikes) {
+          for (const track of stampAddedAtBatch(foundLikes)) {
             if (!state.favorites.some(f => isSameTrack(f, track))) {
-              state.favorites.push(stampAddedAt(track));
+              state.favorites.push(track);
               addedFav = true;
             }
           }
@@ -24662,9 +24701,9 @@ function bindCoverHoldZoom(wrapEl) {
 
       if (likes.length > 0) {
         let addedFav = false;
-        for (const track of likes) {
+        for (const track of stampAddedAtBatch(likes)) {
           if (!state.favorites.some(f => isSameTrack(f, track))) {
-            state.favorites.push(stampAddedAt(track));
+            state.favorites.push(track);
             addedFav = true;
           }
           importedCount++;
@@ -24685,8 +24724,8 @@ function bindCoverHoldZoom(wrapEl) {
           if (targetPlId !== 'new') {
             const targetPl = state.playlists.find(p => p.id === targetPlId);
             if (targetPl) {
-              for (const t of plTracks) {
-                targetPl.tracks.push(stampAddedAt(t));
+              for (const t of stampAddedAtBatch(plTracks)) {
+                targetPl.tracks.push(t);
                 importedCount++;
                 updateProgress(importedCount);
               }
@@ -27832,7 +27871,8 @@ function bindCoverHoldZoom(wrapEl) {
     }
     list = list.filter((t) => t && !isTrackBlocked(t) && !isArtistBlocked(t.artist));
     sec.hidden = list.length === 0;
-    const scroll = container.scrollLeft;
+    // Reading or setting the scroll position lays out the page: skip it when there is nothing to restore.
+    const scroll = container.childElementCount ? container.scrollLeft : 0;
     container.innerHTML = '';
     const playable = list.map((t) => {
       const c = {};
@@ -27867,7 +27907,7 @@ function bindCoverHoldZoom(wrapEl) {
       });
       container.appendChild(tile);
     });
-    container.scrollLeft = scroll;
+    if (scroll) container.scrollLeft = scroll;
   }
 
   // Home glow: taken from the first "For you" card's cover and kept until that cover changes (a refresh), so the
@@ -30576,6 +30616,7 @@ function bindCoverHoldZoom(wrapEl) {
     });
   }
 
+  finishBootLayout();
   emitPluginEvent('ready');
 
   const runDeferredStartup = () => {

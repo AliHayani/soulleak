@@ -96,12 +96,13 @@ app.commandLine.appendSwitch('disable-speech-api');
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=256 --expose-gc');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
-app.commandLine.appendSwitch('disk-cache-size', '25165824');
+// Room for covers next to streamed audio. Chromium drops the oldest files by itself at this limit (128 MB).
+app.commandLine.appendSwitch('disk-cache-size', '134217728');
 app.commandLine.appendSwitch('media-cache-size', '25165824');
 
+// Only frees memory. This used to empty the web cache too, so every cover was downloaded again after 90 seconds.
 setInterval(() => {
   try {
-    session.defaultSession.clearCache().catch(() => {});
     if (global.gc) global.gc();
   } catch (_) {}
 }, 90000);
