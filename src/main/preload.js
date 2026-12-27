@@ -115,6 +115,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     signUp: (o) => ipcRenderer.invoke('cloud-sign-up', o),
     signIn: (o) => ipcRenderer.invoke('cloud-sign-in', o),
     signOut: () => ipcRenderer.invoke('cloud-sign-out'),
+    newRecovery: () => ipcRenderer.invoke('cloud-recovery-new'),
+    resetPassword: (o) => ipcRenderer.invoke('cloud-recovery-reset', o),
     pull: () => ipcRenderer.invoke('cloud-pull'),
     head: () => ipcRenderer.invoke('cloud-head'),
     push: (vault, seenAt) => ipcRenderer.invoke('cloud-push', vault, seenAt),

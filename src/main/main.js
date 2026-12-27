@@ -1445,8 +1445,7 @@ function runGUI() {
           const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
           // The renderer can suggest a file name (the account's name); it isn't part of the saved data.
           const data = Object.assign({}, payload || {});
-          // Anyone can open a .rfacc, so the Last.fm login and API keys stay out of it.
-          data.localStorage = Object.fromEntries(Object.entries(data.localStorage || {}).filter(([k]) => !/api_?key|api_?secret|lastfm_sk/i.test(k)));
+          data.localStorage = require('./account-file').shareable(data.localStorage);
           const suggested = String(data.suggestedName || 'soulleak-account').replace(/[\\/:*?"<>|]+/g, '').trim().slice(0, 60) || 'soulleak-account';
           delete data.suggestedName;
           const r = await dialog.showSaveDialog(win, {

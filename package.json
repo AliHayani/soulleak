@@ -1,6 +1,6 @@
 {
   "name": "soulleak",
-  "version": "1.1.23",
+  "version": "1.1.24",
   "main": "src/main/main.js",
   "bin": {
     "soulleak": "src/main/cli.js"
@@ -9,16 +9,14 @@
     "start": "electron .",
     "test": "node --test",
     "dist": "electron-builder",
-    "release": "npm version patch && git push --follow-tags",
-    "release:minor": "npm version minor && git push --follow-tags",
-    "release:major": "npm version major && git push --follow-tags"
+    "release": "node scripts/release.js"
   },
   "keywords": [],
   "author": "Ali Hayani Mounir",
   "license": "MIT",
   "description": "Soulleak, a music player.",
   "devDependencies": {
-    "electron": "^41.7.1",
+    "electron": "^42.11.18",
     "electron-builder": "^26.15.3"
   },
   "dependencies": {

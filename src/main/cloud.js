@@ -78,6 +78,7 @@ function friendlyError(status, body) {
   if (/email_not_confirmed/.test(both)) return 'Confirm your email first (check your inbox), then sign in.';
   if (/rate limit|over_.*limit|too many/.test(both)) return 'Too many tries. Wait a minute and try again.';
   if (/signup.*disabled|signups not allowed/.test(both)) return 'New accounts are switched off right now.';
+  if (/pgrst202/.test(both)) return 'Password recovery isn\'t switched on for Soulleak Cloud yet.';
   if (status === 401 || status === 403) return 'Your session expired. Sign in again.';
   return msg || `Cloud error (${status})`;
 }
@@ -225,6 +226,33 @@ function initCloud() {
     const data = await request('POST', '/auth/v1/token?grant_type=password', { body: { email, password: String(password) } });
     if (!takeSession(data, { localAccountId, username: name.includes('@') ? '' : name })) throw new Error('Sign in failed. Try again.');
     return publicStatus();
+  });
+
+  // Password recovery (supabase/soulleak_recovery.sql). A code is only ever returned to be shown once: never saved or logged.
+  handle('cloud-recovery-new', async () => {
+    const token = await accessToken();
+    return { code: await request('POST', '/rest/v1/rpc/soulleak_new_recovery_code', { token, body: {} }) };
+  });
+
+  handle('cloud-recovery-reset', async ({ username, code, password, localAccountId } = {}) => {
+    const name = normUsername(username);
+    if (!USERNAME_RE.test(name) || !code) throw new Error('Enter your username and recovery code.');
+    if (String(password || '').length < 6) throw new Error('Choose a longer password (at least 6 characters).');
+    if (Buffer.byteLength(String(password)) > 72) throw new Error('Choose a shorter password (72 characters at most).');
+    let next;
+    try {
+      next = await request('POST', '/rest/v1/rpc/soulleak_reset_password', { body: { p_username: name, p_code: String(code), p_password: String(password) } });
+    } catch (e) {
+      // The answer may be lost after the password was changed, and the code only works once.
+      if (e.offline) throw new Error('Soulleak Cloud didn\'t answer. Try signing in with your new password. If that fails, try this again.');
+      throw e;
+    }
+    if (!next) throw new Error('Wrong username or recovery code.');
+    // The password is changed from here on, so the new code must reach the page even if signing in fails.
+    try {
+      takeSession(await request('POST', '/auth/v1/token?grant_type=password', { body: { email: internalEmail(name), password: String(password) } }), { localAccountId, username: name });
+    } catch (e) { console.warn('[cloud] sign-in after a password reset failed:', e.message); }
+    return { ...publicStatus(), code: next };
   });
 
   handle('cloud-sign-out', async () => {
