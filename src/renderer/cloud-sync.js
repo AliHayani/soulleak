@@ -37,7 +37,7 @@
 
   const DATA_KEYS = new Set(['devsize_playlists', 'devsize_favorites', 'devsize_history']);
   // Settings sync too, except things that belong to this PC or this session, caches, logins and internal flags.
-  const PREF_EXCLUDE = /cache|_v\d+$|defaults_|seeded|migrat|welcome|promo|ctx_tip|token|secret|session|password|auth|cookie|lastfm|spotify|discord|^sl_cloud|active_account|volume|muted|sidebar_width|ui_scale|font_scale|offline_plays|recent_moods|wave_skips|daily_mixes|trending|search_history|settings_cat|bg_url|wallpaper$|audio_device|output_device|sink|window|perf_mode|playback_since|listen_seconds|repeat|shuffle|_platform$|riff_platform|offline_only|vault_sort|download_dir|data_dir|overlay|mini_|pinned_tracks|ignored_update|_tip|_shown|_dismissed/i;
+  const PREF_EXCLUDE = /cache|_v\d+$|defaults_|seeded|migrat|welcome|promo|ctx_tip|token|api_?key|secret|session|password|auth|cookie|lastfm|spotify|discord|^sl_cloud|active_account|volume|muted|sidebar_width|ui_scale|font_scale|offline_plays|recent_moods|wave_skips|daily_mixes|trending|search_history|settings_cat|bg_url|wallpaper$|audio_device|output_device|sink|window|perf_mode|playback_since|listen_seconds|repeat|shuffle|_platform$|riff_platform|offline_only|vault_sort|download_dir|data_dir|overlay|mini_|pinned_tracks|ignored_update|_tip|_shown|_dismissed/i;
   function isSyncedPref(k) {
     return /^(riff_|soulleak_|devsize_|sl_)/.test(k) && !DATA_KEYS.has(k) && !PREF_EXCLUDE.test(k);
   }
@@ -72,7 +72,7 @@
     if (typeof v === 'string') { try { v = JSON.parse(v); } catch (_) { v = null; } }
     if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
     const prefs = {};
-    Object.entries(obj(v.prefs)).forEach(([k, val]) => { if (typeof val === 'string') prefs[k] = val; });
+    Object.entries(obj(v.prefs)).forEach(([k, val]) => { if (typeof val === 'string' && isSyncedPref(k)) prefs[k] = val; });
     return {
       v: 1,
       playlists: arr(v.playlists).filter((p) => typeof p === 'object').map((p) => Object.assign({}, p, { tracks: arr(p.tracks).filter((t) => typeof t === 'object') })),
@@ -298,9 +298,13 @@
       }
 
       let pushedAt = null;
-      if (!cloudHasVault || !same(cloud, merged)) {
+      // An older version uploaded settings that must stay on the PC (the DeepL key): save again without them.
+      const cloudHasPrivate = !!cloud && Object.keys(obj(pulled.vault.prefs)).some((k) => !isSyncedPref(k));
+      if (!cloudHasVault || cloudHasPrivate || !same(cloud, merged)) {
         const vault = Object.assign({}, merged, { savedAt: new Date().toISOString(), app: (app.version && app.version()) || '' });
-        const pushed = await a.push(vault);
+        const pushed = await a.push(vault, pulled.updatedAt);
+        // Another PC saved since the pull: merge with its copy and try again.
+        if (pushed && pushed.stale) { retrySoon = true; return { ok: false, retry: true }; }
         if (!pushed || !pushed.ok) throw pushed || { error: 'Sync failed' };
         pushedAt = pushed;
       }
@@ -326,11 +330,12 @@
     } finally {
       syncing = false;
       render();
-      if (reloadAfter) setTimeout(() => location.reload(), 300);
+      if (reloadAfter) { reloading = true; setTimeout(() => location.reload(), 300); }
       else if (again || retrySoon) { again = false; retrySoon = false; schedule(1500); }
     }
   }
   let retrySoon = false;
+  let reloading = false;
   let lastCloudUpdatedAt = null;
   let lastSyncSig = '';
   let lastFullSync = 0;
@@ -506,7 +511,7 @@
       if (btn.dataset.slc === 'sync') syncNow('manual');
       if (btn.dataset.slc === 'signout') {
         // Push what's here first, so nothing done since the last sync is left behind.
-        if (linkedHere()) await syncNow('signout');
+        if (linkedHere() && (await syncNow('signout')).retry) await syncNow('signout');
         let r = null;
         try { r = await api().signOut(); } catch (_) { r = null; }
         status = r && r.ok ? r : { signedIn: false };
@@ -557,6 +562,6 @@
     else start();
   }
 
-  window.SoulleakCloud = { attach, syncNow: () => syncNow('manual'), status: () => Object.assign({}, status), _merge: merge, _isSyncedPref: isSyncedPref };
+  window.SoulleakCloud = { attach, syncNow: () => syncNow('manual'), status: () => Object.assign({}, status), busy: () => syncing || reloading, _merge: merge, _isSyncedPref: isSyncedPref };
   if (typeof module !== 'undefined') module.exports = { merge, mergeSongs, mergePlaylists, mergeHistory, mergePrefs, isSyncedPref };
 })();

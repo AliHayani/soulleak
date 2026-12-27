@@ -821,7 +821,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     isAutoRemix: false,
     myWaveActive: false,
     isRadioQueue: false,
-    _waveReplenishBusy: false,
+    radioSeed: null, // the song a radio follows; null = follow the listener's taste (My Wave)
     vibeTracks: (Array.isArray(state.vibeTracks) && state.vibeTracks.length > 0) ? state.vibeTracks : [],
     _isNaturalEnding: false,
     _skipRecordedFor: null,
@@ -1150,10 +1150,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     localStorage.setItem(`riff_adv_${name}`, boolVal ? 'true' : 'false');
   }
 
-  function systemPrefersReducedMotion() {
-    try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
-  }
-
   // Reduce motion is an explicit choice in Settings; the Windows animation setting no longer switches it on.
   function applyReducedMotionSetting() {
     const reduced = getAdv('reduce_motion', false);
@@ -1386,34 +1382,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         setToken('--md-sys-color-outline-variant', '#282a33');
       }
     }
-  }
-
-  function extractDominantColor(imgSrc) {
-    return new Promise((resolve) => {
-      if (!imgSrc) return resolve('#6750A4');
-      const img = new Image();
-      img.crossOrigin = 'Anonymous';
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d');
-        canvas.width = 10;
-        canvas.height = 10;
-        ctx.drawImage(img, 0, 0, 10, 10);
-        const data = ctx.getImageData(0, 0, 10, 10).data;
-        let r = 0, g = 0, b = 0;
-        for (let i = 0; i < data.length; i += 4) {
-          r += data[i]; g += data[i+1]; b += data[i+2];
-        }
-        const count = data.length / 4;
-        r = Math.floor(r / count);
-        g = Math.floor(g / count);
-        b = Math.floor(b / count);
-        const hex = '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('');
-        resolve(hex);
-      };
-      img.onerror = () => resolve('#6750A4');
-      img.src = imgSrc;
-    });
   }
 
   let hasDrawnPausedFrame = false;
@@ -1852,38 +1820,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
       lastEffectiveMode = mode;
     }
-  }
-
-  function relLuminance(hex) {
-    const c = hexToRgb(hex);
-    const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
-  }
-
-  function contrastRatio(a, b) {
-    const hi = Math.max(a, b);
-    const lo = Math.min(a, b);
-    return (hi + 0.05) / (lo + 0.05);
-  }
-
-  function computeButtonColors(accentHex, mode) {
-    const rgb = hexToRgb(accentHex);
-    const hsl = rgbToHsl(rgb.r, rgb.g, rgb.b);
-    const s = hsl.s;
-    const dark = mode === 'dark';
-    let l = dark ? Math.min(74, Math.max(52, hsl.l)) : Math.min(46, Math.max(32, hsl.l));
-    const lumAt = (L) => relLuminance(hslToHex(hsl.h, s, L));
-    while (lumAt(l) > 0.42 && l > 26) l -= 1;
-    const mid = lumAt(l);
-    if (mid > 0.18 && mid < 0.23) {
-      while (lumAt(l) > 0.18 && l > 22) l -= 1;
-    }
-    const bg = hslToHex(hsl.h, s, l);
-    const bgLum = relLuminance(bg);
-    const darkText = '#1B1B1F';
-    const fg = contrastRatio(bgLum, 1) >= contrastRatio(bgLum, relLuminance(darkText)) ? '#FFFFFF' : darkText;
-    const hover = hslToHex(hsl.h, s, Math.max(0, Math.min(100, l + (dark ? 5 : -5))));
-    return { bg, fg, hover, bgLum };
   }
 
   function applyButtonAccent(hexColor, mode, mono) {
@@ -2656,11 +2592,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         }, 120);
       }
     }
-  }
-
-  function openDrawer(mode, triggerBtn) {
-    openDrawerState = mode;
-    applyDrawerState(triggerBtn);
   }
 
   function closeDrawer() {
@@ -4701,7 +4632,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
       let raw = String(url || '');
       const proxied = /\/api\/audio-proxy\?/.test(raw) && new URL(raw).searchParams.get('url');
-      if (proxied) raw = proxied;
+      if (proxied) {
+        // A proxy link saved before a restart carries the old token, and the server refuses it.
+        if (new URL(raw).searchParams.get('pt') !== (window.electronAPI?.serverToken || '').slice(0, 24)) return true;
+        raw = proxied;
+      }
       const u = new URL(raw);
       const v = u.searchParams.get('expires') || u.searchParams.get('expire');
       if (!v) return false;
@@ -4821,8 +4756,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (context !== 'album') currentAlbumPlayRunId++;
     state._streamRecoverCount = 0;
-    if (context === 'album' || context === 'playlist' || (track && track.platform === 'local')) {
+    if (context === 'album' || context === 'playlist' || (track && track.platform === 'local' && context !== 'radio')) {
       state.isRadioQueue = false;
+    }
+    // Starting any other list ends the radio and My Wave.
+    if (Array.isArray(queueList) && queueList !== state.queue && context !== 'radio') {
+      state.isRadioQueue = false;
+      state.myWaveActive = false;
+      state.radioSeed = null;
     }
     crossfadeTriggered = false;
     crossfadeFadingOut = false;
@@ -5123,68 +5064,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       clearTimeout(fetchAbortTimeout);
     }
     if (state.isRadioQueue && state.queue.length - 1 - state.queueIndex <= 3) ensureInfiniteWaveQueue();
-  }
-
-  function flipAnimate(elements, mutateFn, duration = 380) {
-    const validElements = (elements || []).filter(item => item && item.getBoundingClientRect);
-    const firstRects = new Map();
-    validElements.forEach(item => {
-      firstRects.set(item, item.getBoundingClientRect());
-    });
-
-    validElements.forEach(item => {
-      item.style.transition = 'none';
-      item.style.transform = 'none';
-    });
-
-    if (typeof mutateFn === 'function') {
-      mutateFn();
-    }
-
-    const animatingElements = [];
-    validElements.forEach(item => {
-      const first = firstRects.get(item);
-      const last = item.getBoundingClientRect();
-      if (!first || !last) return;
-      if ((first.width === 0 && first.height === 0) || (last.width === 0 && last.height === 0)) return;
-
-      const dx = first.left - last.left;
-      const dy = first.top - last.top;
-
-      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-        item.style.transform = `translate(${dx}px, ${dy}px)`;
-        animatingElements.push(item);
-      } else {
-        item.style.transform = '';
-        item.style.transition = '';
-      }
-    });
-
-    if (animatingElements.length === 0) return;
-
-    animatingElements.forEach(item => item.offsetHeight);
-
-    requestAnimationFrame(() => {
-      animatingElements.forEach(item => {
-        item.style.transition = `transform ${duration}ms cubic-bezier(0.2, 0, 0, 1)`;
-        item.style.transform = '';
-
-        let cleaned = false;
-        const cleanUp = () => {
-          if (cleaned) return;
-          cleaned = true;
-          item.removeEventListener('transitionend', onEnd);
-          item.style.transition = '';
-          item.style.transform = '';
-        };
-        const onEnd = (e) => {
-          if (e.target !== item || e.propertyName !== 'transform') return;
-          cleanUp();
-        };
-        item.addEventListener('transitionend', onEnd);
-        setTimeout(cleanUp, duration + 50);
-      });
-    });
   }
 
   function setRightPanelLyricsEmptySmooth(isEmpty) {
@@ -6725,7 +6604,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       fillMain.style.setProperty('--k', k.toFixed(4));
     }
   }
-  function startGradientLoop() {}
 
   function getLyricTargetScroll(activeEl, parent) {
     if (!activeEl || !parent) return 0;
@@ -7084,145 +6962,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   let activeTvkAmbientCover = '';
-  let activeTvkBlurVal = -1;
-  const tvkPaletteCache = new Map();
-  const tvkBakedCoverCache = new Map();
-
-  [tvkPaletteCache].forEach(m => {
-    const origSet = m.set.bind(m);
-    m.set = function(k, v) {
-      const res = origSet(k, v);
-      boundMap(m, 30);
-      return res;
-    };
-  });
-
-  function extract10CoverColors(imgSrc) {
-    const defaultMono = [
-      [22, 22, 26], [34, 34, 40], [48, 48, 56], [28, 28, 34], [42, 42, 50],
-      [18, 18, 22], [58, 58, 68], [30, 30, 36], [40, 40, 46], [25, 25, 30]
-    ];
-    if (!imgSrc) return Promise.resolve(defaultMono);
-    if (tvkPaletteCache.has(imgSrc)) return Promise.resolve(tvkPaletteCache.get(imgSrc));
-
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.crossOrigin = 'Anonymous';
-      img.onload = () => {
-        try {
-          const c = document.createElement('canvas');
-          c.width = 40;
-          c.height = 40;
-          const ctx = c.getContext('2d');
-          ctx.drawImage(img, 0, 0, 40, 40);
-          const data = ctx.getImageData(0, 0, 40, 40).data;
-
-          const colorful = [];
-          for (let i = 0; i < data.length; i += 8) {
-            const r = data[i], g = data[i + 1], b = data[i + 2];
-            const hsl = rgbToHsl(r, g, b);
-            if (hsl.l >= 12 && hsl.l <= 88 && hsl.s >= 18) {
-              const weight = (hsl.s / 100) * (1 - Math.abs(hsl.l - 50) / 55);
-              colorful.push({ r, g, b, h: hsl.h, s: hsl.s, l: hsl.l, weight });
-            }
-          }
-
-          if (colorful.length < 12) {
-            const monoPicked = [];
-            for (let k = 0; k < 10; k++) {
-              const v = 18 + Math.round((k / 9) * 52);
-              monoPicked.push([v, v, Math.min(255, v + 3)]);
-            }
-            tvkPaletteCache.set(imgSrc, monoPicked);
-            return resolve(monoPicked);
-          }
-
-          colorful.sort((a, b) => b.weight - a.weight);
-          const pickedHsl = [];
-          let minHueDiff = 22;
-          while (pickedHsl.length < 6 && minHueDiff >= 4) {
-            for (const p of colorful) {
-              if (pickedHsl.length >= 6) break;
-              const close = pickedHsl.some(ex => {
-                const d = Math.abs(ex.h - p.h);
-                return Math.min(d, 360 - d) < minHueDiff && Math.abs(ex.l - p.l) < 15;
-              });
-              if (!close) pickedHsl.push(p);
-            }
-            minHueDiff -= 6;
-          }
-
-          const finalRgb = [];
-          for (let i = 0; i < 10; i++) {
-            const base = pickedHsl[i % pickedHsl.length];
-            const targetS = Math.max(35, Math.min(88, base.s));
-            const lShift = (i >= pickedHsl.length) ? ((i % 2 === 0) ? 10 : -10) : 0;
-            const targetL = Math.max(22, Math.min(56, base.l + lShift));
-            const hex = hslToHex(base.h, targetS, targetL);
-            const rgb = hexToRgb(hex);
-            finalRgb.push([rgb.r, rgb.g, rgb.b]);
-          }
-
-          if (tvkPaletteCache.size >= 80) tvkPaletteCache.delete(tvkPaletteCache.keys().next().value);
-          tvkPaletteCache.set(imgSrc, finalRgb);
-          resolve(finalRgb);
-        } catch (_) {
-          resolve(defaultMono);
-        }
-      };
-      img.onerror = () => resolve(defaultMono);
-      img.src = imgSrc;
-    });
-  }
-
-  function paintTvkLayerCanvas(canvas, colors, seedOffset = 0) {
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    const w = canvas.width;
-    const h = canvas.height;
-    const c0 = colors[0] || [28, 28, 32];
-    const c1 = colors[1] || c0;
-    const c2 = colors[2] || c0;
-
-    const baseGrad = ctx.createLinearGradient(0, 0, w, h);
-    baseGrad.addColorStop(0, `rgb(${c0[0]}, ${c0[1]}, ${c0[2]})`);
-    baseGrad.addColorStop(0.5, `rgb(${c1[0]}, ${c1[1]}, ${c1[2]})`);
-    baseGrad.addColorStop(1, `rgb(${c2[0]}, ${c2[1]}, ${c2[2]})`);
-    ctx.fillStyle = baseGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    const positions = [
-      [0.12, 0.18], [0.85, 0.15], [0.22, 0.82], [0.82, 0.78], [0.48, 0.32],
-      [0.55, 0.68], [0.18, 0.48], [0.88, 0.46], [0.36, 0.14], [0.66, 0.88]
-    ];
-    for (let i = 0; i < 10; i++) {
-      const pos = positions[(i + seedOffset) % positions.length];
-      const cx = pos[0] * w;
-      const cy = pos[1] * h;
-      const rad = (0.48 + (i % 3) * 0.12) * Math.max(w, h);
-      const col = colors[(i + seedOffset) % colors.length] || c0;
-      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
-      g.addColorStop(0, `rgba(${col[0]}, ${col[1]}, ${col[2]}, 0.92)`);
-      g.addColorStop(0.45, `rgba(${col[0]}, ${col[1]}, ${col[2]}, 0.48)`);
-      g.addColorStop(1, `rgba(${col[0]}, ${col[1]}, ${col[2]}, 0)`);
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, w, h);
-    }
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
-    ctx.fillRect(0, 0, w, h);
-  }
-
-  function buildBakedTvkBlobUrl(img, cropX, cropY, cropW, cropH, blurPx, sat, bright) {
-    const size = 192;
-    const pad = Math.ceil(blurPx * 1.8);
-    const c = document.createElement('canvas');
-    c.width = size;
-    c.height = size;
-    const ctx = c.getContext('2d');
-    ctx.filter = `blur(${Math.max(1, blurPx)}px) saturate(${sat}) contrast(1.18) brightness(${bright})`;
-    ctx.drawImage(img, cropX, cropY, cropW, cropH, -pad, -pad, size + pad * 2, size + pad * 2);
-    return c.toDataURL('image/jpeg', 0.86);
-  }
 
   function syncTvkAmbientBg() {
     const container = document.getElementById('tvk-ambient-bg');
@@ -8556,10 +8295,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const last = Array.isArray(state.history) ? state.history.find((t) => t && (t.id || t.url || t.title)) : null;
     if (last) {
       const track = Object.assign({}, last);
-      // A My Wave radio queue that starts with that song: Skip (shuffle or not) carries on into My Wave instead of
-      // replaying the only song in the queue.
-      state.isRadioQueue = true;
-      playTrack(track, [track], 0);
+      // Skip (shuffle or not) carries on with songs like it instead of replaying the only song in the queue.
+      playSongRadio(track);
       ensureInfiniteWaveQueue(true).catch(() => {});
       return true;
     }
@@ -8572,6 +8309,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       state.queue = [...state.vibeTracks];
       state.queueIndex = 0;
       state.isRadioQueue = true;
+      state.radioSeed = null;
       playTrack(state.queue[0], state.queue, 0);
       return true;
     }
@@ -8617,88 +8355,40 @@ document.addEventListener('DOMContentLoaded', async () => {
       .filter(Boolean);
   }
 
-  async function buildAutoplayCandidates() {
-    const port = state.serverPort || 38472;
-    const queue = (state.queue || []).filter(Boolean);
+  // Plays one song, then keeps going with songs like it.
+  function playSongRadio(track) {
+    state.isRadioQueue = true;
+    state.myWaveActive = false;
+    state.radioSeed = track;
+    playTrack(track, [track], 0, 'radio');
+  }
+
+  // Songs like `seed` that are not queued, recently played or blocked.
+  async function fetchSongRadio(seed) {
     const seenIds = new Set();
     const seenKeys = new Set();
-    const remember = (t) => {
+    [...(state.queue || []), ...(state.history || []).slice(0, 60), seed].forEach(t => {
+      if (!t) return;
       const id = getTrackCanonicalId(t);
       if (id) seenIds.add(id);
-      const k = getTrackNormalizedKey(t.artist, t.title);
-      if (k) seenKeys.add(k);
-    };
-    queue.forEach(remember);
-    (state.history || []).slice(0, 60).forEach(t => { if (t) remember(t); });
-
-    const usable = (t) => {
-      if (!t || !t.title) return false;
-      if (isTrackBlocked(t) || isArtistBlocked(t.artist)) return false;
-      const id = getTrackCanonicalId(t);
-      const k = getTrackNormalizedKey(t.artist, t.title);
-      if ((id && seenIds.has(id)) || (k && seenKeys.has(k))) return false;
-      return true;
-    };
-
-    const current = state.currentTrack || queue[queue.length - 1];
-    const ordered = [];
-    const counts = new Map();
-    autoplayArtistList(current).forEach(a => ordered.push(a));
-    queue.forEach(t => autoplayArtistList(t).forEach(a => counts.set(a, (counts.get(a) || 0) + 1)));
-    Array.from(counts.entries()).sort((a, b) => b[1] - a[1]).forEach(([a]) => {
-      if (!ordered.some(x => x.toLowerCase() === a.toLowerCase())) ordered.push(a);
+      seenKeys.add(getTrackNormalizedKey(t.artist, t.title));
     });
-    const queueArtists = new Set(ordered.map(a => normalizeArtistName(a)));
-
-    const fetchJson = async (url, options, ms) => {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), ms);
-      try {
-        const res = await fetch(url, Object.assign({ signal: ctrl.signal }, options || {}));
-        return await res.json();
-      } finally {
-        clearTimeout(timer);
-      }
-    };
-
-    const sameArtist = [];
-    const artistJobs = ordered.slice(0, 4).map(name =>
-      fetchJson(`http://127.0.0.1:${port}/api/artist?name=${encodeURIComponent(name)}`, null, 8000)
-        .then(data => (data && data.success && data.artist && Array.isArray(data.artist.tracks)) ? data.artist.tracks : [])
-        .catch(() => [])
-    );
-    const artistResults = await Promise.all(artistJobs);
-    artistResults.forEach(list => {
-      const fresh = list.filter(t => usable(t) && !isTrackFavorited(t));
-      fresh.slice(0, 3).forEach(t => {
-        if (usable(t)) {
-          sameArtist.push(t);
-          remember(t);
-        }
-      });
+    const res = await fetch(`http://127.0.0.1:${state.serverPort || 38472}/api/vibe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        platform: 'youtube',
+        limit: 12,
+        clientProfile: await computeTasteProfile(),
+        current: { id: seed.id, title: seed.title, artist: seed.artist, platform: seed.platform },
+        avoid: { keys: [...seenKeys, ...getWaveAvoid().keys], artists: getMixFeedback().dislikedArtists || [] }
+      }),
+      signal: AbortSignal.timeout(20000)
     });
-
-    let wave = [];
-    try {
-      const taste = await computeTasteProfile();
-      const data = await fetchJson(`http://127.0.0.1:${port}/api/vibe`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          platform: 'youtube',
-          limit: 12,
-          clientProfile: taste,
-          seeds: taste.seeds || [],
-          avoid: getWaveAvoid()
-        })
-      }, 9000);
-      if (data && data.success && Array.isArray(data.tracks)) {
-        wave = data.tracks.filter(t => usable(t) && !autoplayArtistList(t).some(a => queueArtists.has(normalizeArtistName(a))));
-        wave.forEach(remember);
-      }
-    } catch (_) {}
-
-    return sameArtist.slice(0, 2).concat(wave, sameArtist.slice(2));
+    const data = await res.json();
+    return (Array.isArray(data.tracks) ? data.tracks : []).filter(t => t && t.title
+      && !isTrackBlocked(t) && !isArtistBlocked(t.artist)
+      && !seenIds.has(getTrackCanonicalId(t)) && !seenKeys.has(getTrackNormalizedKey(t.artist, t.title)));
   }
 
   function prepareAutoplay() {
@@ -8706,7 +8396,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const key = getTrackCanonicalId(state.currentTrack) + '|' + state.queue.length;
     if (state._autoplayKey === key && state._autoplayPromise) return state._autoplayPromise;
     state._autoplayKey = key;
-    state._autoplayPromise = buildAutoplayCandidates().catch(() => []);
+    state._autoplayPromise = fetchSongRadio(state.currentTrack).catch(() => []);
     return state._autoplayPromise;
   }
 
@@ -8723,6 +8413,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const found = await Promise.race([pending, new Promise(r => setTimeout(() => r(null), 4000))]);
     if (!Array.isArray(found) || found.length === 0) return false;
     const startIdx = state.queue.length;
+    state.radioSeed = state.currentTrack;
     state.queue.push(...found);
     state.isRadioQueue = true;
     state._autoplayPromise = null;
@@ -9742,7 +9433,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     } catch (e) {}
   }
 
-  const albumResolved = new Map();
 
   function normalizeMatchText(str) {
     if (!str) return '';
@@ -9751,111 +9441,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       .replace(/[^\p{L}\p{N}\s]/gu, '')
       .replace(/\s+/g, ' ')
       .trim();
-  }
-
-  async function resolveAlbumTrack(album, t) {
-    if (!album || !t) return null;
-    if (t.url || t.platform === 'local') return t;
-    const albumId = album.id || '';
-    const trackNo = t.no != null ? t.no : 1;
-    const cacheKey = `${albumId}:${trackNo}`;
-    if (albumResolved.has(cacheKey)) {
-      return albumResolved.get(cacheKey);
-    }
-
-    const query = `${t.artist || album.artist || ''} ${t.title || ''}`.trim();
-    const platform = state.platform || 'youtube';
-    let picked = null;
-    try {
-      const url = `http://127.0.0.1:${state.serverPort}/api/search?q=${encodeURIComponent(query)}&platform=${platform}&limit=5`;
-      const res = await fetch(url);
-      const data = await res.json();
-      const results = (data && Array.isArray(data.tracks)) ? data.tracks.slice(0, 5) : [];
-      if (results.length > 0) {
-        const normAlbumTitle = normalizeMatchText(t.title);
-        const matching = normAlbumTitle
-          ? results.filter(cand => normalizeMatchText(cand.title).includes(normAlbumTitle))
-          : results;
-        const targetSec = t.durationMs ? t.durationMs / 1000 : null;
-
-        if (matching.length > 0) {
-          if (targetSec != null) {
-            picked = matching.find(c => {
-              const cSec = toSeconds(c.duration);
-              return cSec > 0 && Math.abs(cSec - targetSec) <= 6;
-            }) || matching[0];
-          } else {
-            picked = matching[0];
-          }
-        } else {
-          picked = results[0];
-        }
-      }
-    } catch (err) {
-      console.warn('[albums] resolve error:', err);
-    }
-
-    if (picked) {
-      albumResolved.set(cacheKey, picked);
-    }
-    return picked;
-  }
-
-  async function playAlbumFrom(album, tracks, startIndex = 0) {
-    if (!album || !tracks || !tracks.length) return;
-    const runId = ++currentAlbumPlayRunId;
-
-    const startIdx = Math.max(0, Math.min(startIndex, tracks.length - 1));
-    const firstResolved = await resolveAlbumTrack(album, tracks[startIdx]);
-
-    if (currentAlbumPlayRunId !== runId) return;
-
-    if (!firstResolved) {
-      showToast('Track not found', 'warning');
-      return;
-    }
-
-    playTrack(firstResolved, [firstResolved], 0, 'album');
-
-    const hasBusy = typeof beginBusy === 'function';
-    if (hasBusy) beginBusy('import');
-
-    try {
-      const remaining = tracks.map((t, idx) => ({ t, idx })).filter(item => item.idx !== startIdx);
-      const resolvedMap = new Map();
-      let skippedCount = 0;
-
-      await pool(remaining, 4, async (item) => {
-        if (currentAlbumPlayRunId !== runId) return;
-        const resTrack = await resolveAlbumTrack(album, item.t);
-        if (currentAlbumPlayRunId !== runId) return;
-        if (resTrack) {
-          resolvedMap.set(item.idx, resTrack);
-        } else {
-          skippedCount++;
-        }
-      });
-
-      if (currentAlbumPlayRunId !== runId) return;
-
-      for (let i = 0; i < tracks.length; i++) {
-        if (i === startIdx) continue;
-        const cand = resolvedMap.get(i);
-        if (!cand) continue;
-        const alreadyInQueue = state.queue.some(q => isSameTrack(q, cand));
-        if (!alreadyInQueue) {
-          state.queue.push(cand);
-        }
-      }
-      updateQueueBadge();
-      if (state.currentView === 'queue') renderQueueView();
-
-      if (skippedCount > 0) {
-        showToast(`${skippedCount} tracks not found`, 'warning');
-      }
-    } finally {
-      if (hasBusy) endBusy('import');
-    }
   }
 
   let currentAlbumForFeedback = null;
@@ -10414,10 +9999,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  function easeInOutCubicFn(x) {
-    return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
-  }
-
   function renderM3SearchLoader(container, size = 96) {
     if (!container) return;
     container.innerHTML = `
@@ -10644,7 +10225,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const openEntry = (entry) => {
       hide();
       if (entry.kind === 'track' && entry.track) {
-        playTrack(entry.track, [entry.track], 0, 'search');
+        if (autoplayEnabled()) playSongRadio(entry.track);
+        else playTrack(entry.track, [entry.track], 0, 'search');
         recordSearchTrack(entry.track);
       } else if (entry.kind === 'artist') {
         input.value = '';
@@ -11873,10 +11455,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
           }
           if (context === 'search') {
-            state.isRadioQueue = false;
-            state.queue = [...tracks];
             recordSearchTrack(track);
-            playTrack(track, tracks, idx, 'search');
+            // The other search results are mostly covers and songs with the same name, so don't play those next.
+            if (autoplayEnabled()) playSongRadio(track);
+            else playTrack(track, tracks, idx, 'search');
             row.blur();
             return;
           }
@@ -13424,63 +13006,6 @@ function renderClickableArtists(container, rawArtist, hintTrack = null) {
     el.localSearchInput.addEventListener('input', () => renderLocalView(false));
   }
 
-  async function importLocalFiles() {
-    if (!window.electronAPI || !window.electronAPI.importAudioFiles) return;
-    try {
-      const items = await window.electronAPI.importAudioFiles();
-      if (!items || items.length === 0) return;
-
-      await fetch(`http://127.0.0.1:${state.serverPort}/api/library-add`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items })
-      });
-
-      if (state.currentView === 'local') renderLocalView(true);
-
-      let idx = 0;
-      async function worker() {
-        while (idx < items.length) {
-          const item = items[idx++];
-          if (!item || !item.id) continue;
-          await new Promise(resolve => {
-            const url = `http://127.0.0.1:${state.serverPort}/api/library-file?id=${encodeURIComponent(item.id)}`;
-            const a = new Audio(url);
-            a.preload = 'metadata';
-            let done = false;
-            const finish = () => {
-              if (done) return;
-              done = true;
-              a.src = '';
-              resolve();
-            };
-            a.onloadedmetadata = async () => {
-              const dur = Math.round(a.duration || 0);
-              if (dur > 0) {
-                try {
-                  await fetch(`http://127.0.0.1:${state.serverPort}/api/library-update`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ id: item.id, duration: dur })
-                  });
-                } catch (e) {}
-              }
-              finish();
-            };
-            a.onerror = () => finish();
-            setTimeout(finish, 5000);
-          });
-        }
-      }
-      await Promise.all([worker(), worker()]);
-
-      await renderLocalView(true);
-      showToast(`Added ${items.length} tracks`);
-    } catch (e) {
-      console.warn('Import audio files error:', e);
-    }
-  }
-
   function proxiedThumb(src) {
     if (!src || typeof src !== 'string') return '';
     return src;
@@ -14134,10 +13659,6 @@ function renderClickableArtists(container, rawArtist, hintTrack = null) {
       state.currentPlaylistId = null;
       if (state.currentView === 'playlist-detail') switchView('discover');
     }
-  }
-
-  function deleteCurrentPlaylist() {
-    deletePlaylistById(state.currentPlaylistId);
   }
 
   // Right-click on any playlist row: Open, Export, or Delete (with the usual confirmation).
@@ -19980,6 +19501,8 @@ function bindCoverHoldZoom(wrapEl) {
     });
   }
 
+  if (window.SoulleakAndroidNotice) window.SoulleakAndroidNotice.attach({ openModal, closeModal, toast: (msg, type) => showToast(msg, type) });
+
   // Soulleak Cloud (cloud-sync.js): what is synced, and putting a merged library back in place without a reload.
   if (window.SoulleakCloud) {
     let cloudAppVersion = '';
@@ -20132,7 +19655,11 @@ function bindCoverHoldZoom(wrapEl) {
       .then((r) => r.json())
       .then((d) => {
         if (d && d.cached) { offlineIds.add(t.id); syncOfflineMarks(); }
-        else if (d && d.queued) [45000, 120000].forEach((ms) => setTimeout(refreshOfflineIds, ms));
+        else if (d && d.queued) {
+          [45000, 120000].forEach((ms) => setTimeout(refreshOfflineIds, ms));
+          // Not saved after all: a later listen may ask again.
+          setTimeout(() => { if (!offlineIds.has(t.id)) offlineAsked.delete(t.id); }, 130000);
+        }
         else offlineAsked.delete(t.id);
       })
       .catch(() => offlineAsked.delete(t.id));
@@ -20409,6 +19936,10 @@ function bindCoverHoldZoom(wrapEl) {
     }, 16);
   }
 
+  if (window.electronAPI && window.electronAPI.onStorageSaveFailed) {
+    window.electronAPI.onStorageSaveFailed(() => showToast("Couldn't save your library. Check that your disk isn't full, or new changes will be lost.", 'error'));
+  }
+
   if (window.electronAPI && window.electronAPI.onAppExiting) {
     window.electronAPI.onAppExiting((ms) => {
       const total = Number(ms) || 2000;
@@ -20610,11 +20141,6 @@ function bindCoverHoldZoom(wrapEl) {
     menu.style.top = `${Math.max(8, r.top - menu.offsetHeight - 12)}px`;
   }
 
-  // Presets: the same four as the song-row menu plus your own; picking the active one again goes back to Original.
-  function dockPresetItems() {
-    const own = (state.customPresets || []).map((p) => ({ id: p.id, label: p.name || 'Custom preset' }));
-    return [...ROW_FX_PRESETS, ...own];
-  }
   const dockPresetsBtn = document.getElementById('btn-ob-presets');
   if (dockPresetsBtn) {
     dockPresetsBtn.addEventListener('click', (e) => {
@@ -21208,21 +20734,6 @@ function bindCoverHoldZoom(wrapEl) {
     });
   }
 
-  const LANG_RESTART_TEXT = {
-    en: {
-      title: 'Restart required',
-      msg: 'Changes will take effect after restarting the app',
-      cancel: 'Cancel',
-      restart: 'Restart'
-    },
-    ru: {
-      title: 'Необходимо перезагрузить приложение',
-      msg: 'Изменения войдут после перезагрузки приложения',
-      cancel: 'Отмена',
-      restart: 'Перезагрузить'
-    }
-  };
-
   const langRestartModal = document.getElementById('lang-restart-modal');
 
   async function runWithI18nLoadingOverlay(taskFn) {
@@ -21280,20 +20791,6 @@ function bindCoverHoldZoom(wrapEl) {
         overlay.classList.add('hidden');
       }, 220);
     }
-  }
-
-  function showLangRestartDialog(lang) {
-    if (!langRestartModal) return;
-    const tLang = LANG_RESTART_TEXT[lang] || LANG_RESTART_TEXT.en;
-    const title = langRestartModal.querySelector('h3');
-    const msg = document.getElementById('lang-restart-msg');
-    const cancel = document.getElementById('btn-lang-restart-cancel');
-    const confirm = document.getElementById('btn-lang-restart-confirm');
-    if (title) title.textContent = tLang.title;
-    if (msg) msg.textContent = tLang.msg;
-    if (cancel) cancel.textContent = tLang.cancel;
-    if (confirm) confirm.textContent = tLang.restart;
-    openModal(langRestartModal);
   }
 
   const btnCancelLangRestart = document.getElementById('btn-lang-restart-cancel');
@@ -22557,65 +22054,6 @@ function bindCoverHoldZoom(wrapEl) {
       .replace(/[^\p{L}\p{N}\s]/gu, '')
       .replace(/\s+/g, ' ')
       .trim();
-  }
-
-  function toSeconds(dur) {
-    if (typeof dur === 'string') {
-      const trimmed = dur.trim();
-      if (/^\d+(:\d{1,2}){1,2}$/.test(trimmed)) {
-        return trimmed.split(':').map(Number).reduce((acc, n) => acc * 60 + n, 0);
-      }
-      const num = Number(trimmed);
-      if (!Number.isNaN(num) && num > 0) {
-        return num > 1000 ? Math.round(num / 1000) : Math.round(num);
-      }
-      return 0;
-    }
-    if (typeof dur === 'number' && dur > 0) {
-      return dur > 1000 ? Math.round(dur / 1000) : Math.round(dur);
-    }
-    return 0;
-  }
-
-  function splitArtists(artistStr) {
-    if (!artistStr) return [];
-    const clean = String(artistStr).replace(/\u00a0/g, ' ');
-    return clean
-      .split(/[,;&]|(?:\bfeat\.?\b)|(?:\bft\.?\b)|(?:\s+[xX]\s+)/i)
-      .map(a => normalizeImportText(a))
-      .filter(Boolean);
-  }
-
-  const CYR = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya', і: 'i', ї: 'yi', є: 'ye', ґ: 'g' };
-  function normalizeForMatch(s) {
-    return String(s || '').toLowerCase()
-      .replace(/\(.*?\)|\[.*?\]/g, ' ')
-      .replace(/\b(feat|ft|remaster(ed)?|remix|version|official|audio|video|lyrics?)\b.*$/g, ' ')
-      .split('').map((c) => (CYR[c] !== undefined ? CYR[c] : c)).join('')
-      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
-  }
-  function tokenSimilarity(a, b) {
-    const A = new Set(normalizeForMatch(a).split(' ').filter(Boolean));
-    const B = new Set(normalizeForMatch(b).split(' ').filter(Boolean));
-    if (!A.size || !B.size) return 0;
-    let hit = 0;
-    A.forEach((t) => { if (B.has(t)) hit++; });
-    return hit / Math.max(A.size, B.size);
-  }
-  function pickBestMatch(sp, results) {
-    let best = null;
-    let bestScore = 0;
-    for (const r of results) {
-      const text = tokenSimilarity(`${sp.title} ${sp.artist}`, `${r.title} ${r.artist}`);
-      const titleSim = tokenSimilarity(sp.title, r.title);
-      const dDiff = sp.duration && r.duration ? Math.abs(sp.duration - r.duration) : 99;
-      const durationOk = dDiff <= 3;
-      const score = text + (durationOk ? 0.6 : 0) + titleSim * 0.3;
-      const accept = (durationOk && text >= 0.2) || titleSim >= 0.6 || text >= 0.55;
-      if (accept && score > bestScore) { best = r; bestScore = score; }
-    }
-    return best;
   }
 
   let activeImportToast = null;
@@ -26549,6 +25987,22 @@ function bindCoverHoldZoom(wrapEl) {
     return new Blob([arrayBuffer], { type: 'audio/wav' });
   }
 
+  async function downloadOnServer(t, signal) {
+    const customDir = state.downloadDir || localStorage.getItem('riff_download_dir') || '';
+    const thumbUrl = getTrackThumbUrl(t) || t.thumbnail || t.cover || '';
+    const downloadUrl = `http://127.0.0.1:${state.serverPort}/api/download?url=${encodeURIComponent(t.url || '')}&id=${encodeURIComponent(t.id || '')}&title=${encodeURIComponent(t.title || '')}&artist=${encodeURIComponent(t.artist || '')}&format=${selectedFormat}&quality=${selectedQuality}&thumbnail=${encodeURIComponent(thumbUrl)}&customDir=${encodeURIComponent(customDir)}`;
+    const res = await fetch(downloadUrl, { signal });
+    const text = await res.text();
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch (e) {
+      throw new Error(text || 'server error');
+    }
+    if (!data.success) throw new Error(data.error || 'Failed to download');
+    return data;
+  }
+
   if (el.btnConfirmDownload) {
     el.btnConfirmDownload.addEventListener('click', async () => {
       if (downloadBatch) {
@@ -26561,18 +26015,7 @@ function bindCoverHoldZoom(wrapEl) {
           const t = tracks[i];
           if (el.downloadBtnText) el.downloadBtnText.textContent = `Downloading ${i + 1}/${tracks.length}`;
           try {
-            const customDir = state.downloadDir || localStorage.getItem('riff_download_dir') || '';
-            const thumbUrl = getTrackThumbUrl(t) || t.thumbnail || t.cover || '';
-            const downloadUrl = `http://127.0.0.1:${state.serverPort}/api/download?url=${encodeURIComponent(t.url || '')}&id=${encodeURIComponent(t.id || '')}&title=${encodeURIComponent(t.title || '')}&artist=${encodeURIComponent(t.artist || '')}&format=${selectedFormat}&quality=${selectedQuality}&thumbnail=${encodeURIComponent(thumbUrl)}&customDir=${encodeURIComponent(customDir)}`;
-            const res = await fetch(downloadUrl);
-            const text = await res.text();
-            let data;
-            try {
-              data = JSON.parse(text);
-            } catch (e) {
-              throw new Error(text || 'server error');
-            }
-            if (!data.success) throw new Error(data.error || 'Failed to download');
+            const data = await downloadOnServer(t);
             done++;
             if (data.directory) lastDir = data.directory;
           } catch (err) {
@@ -26616,6 +26059,16 @@ function bindCoverHoldZoom(wrapEl) {
       downloadAbort = new AbortController();
 
       try {
+        // Unpacking a song here takes about 23 MB a minute, too much for a long mix: the server downloads those.
+        // shortcut: long songs with a trim or effects, and local files, still unpack here; move them when that fails.
+        const plain = startSec === 0 && (endSec === null || endSec >= Number(t.duration) - 1) && !document.getElementById('download-apply-effects')?.checked;
+        if (plain && t.platform !== 'local' && Number(t.duration) > 15 * 60) {
+          const saved = await downloadOnServer(t, downloadAbort.signal);
+          showToast(`Download complete: saved to ${saved.directory ? saved.directory + '/' : ''}${saved.filename}`, 'info');
+          if (el.downloadModal) closeModal(el.downloadModal);
+          return;
+        }
+
         let audioSourceUrl = null;
         const isCurrent = isSameTrack(t, state.currentTrack);
         if (isCurrent && el.nativeAudio && el.nativeAudio.src && !el.nativeAudio.src.startsWith('blob:')) {
@@ -26789,40 +26242,10 @@ function bindCoverHoldZoom(wrapEl) {
   syncSettingsSlidersToState();
   applyVisualEffects();
 
-  const analysisCache = new Map();
   myWaveCurrentTracks = (Array.isArray(myWaveCurrentTracks) && myWaveCurrentTracks.length > 0) ? myWaveCurrentTracks : [];
   let jumpBackCurrentTracks = [];
   let homeMode = localStorage.getItem('riff_home_pane') === 'recent' ? 'recent' : 'wave';
   let isExtendingMyWave = false;
-
-  function getCachedTrackAnalysis(trackId) {
-    if (!trackId) return null;
-    const cleanId = String(trackId).replace(/[^a-zA-Z0-9_-]/g, '_');
-    if (analysisCache.has(cleanId)) return analysisCache.get(cleanId);
-    try {
-      const stored = localStorage.getItem(`riff_audio_analysis_${cleanId}`);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        analysisCache.set(cleanId, parsed);
-        return parsed;
-      }
-    } catch (e) {}
-    return null;
-  }
-
-  function setCachedTrackAnalysis(trackId, analysis) {
-    if (!trackId || !analysis) return;
-    const cleanId = String(trackId).replace(/[^a-zA-Z0-9_-]/g, '_');
-    analysisCache.set(cleanId, analysis);
-    try {
-      localStorage.setItem(`riff_audio_analysis_${cleanId}`, JSON.stringify(analysis));
-      fetch(`http://127.0.0.1:${state.serverPort}/api/track-analysis`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: cleanId, analysis })
-      }).catch(() => {});
-    } catch (e) {}
-  }
 
   function getTrackNormalizedKey(artist, title) {
     let a = String(artist || '').toLowerCase();
@@ -27309,11 +26732,6 @@ function bindCoverHoldZoom(wrapEl) {
     };
   }
 
-  function renderMyWaveChips(profile) {
-    const chipsContainer = document.getElementById('my-wave-chips');
-    if (chipsContainer) chipsContainer.innerHTML = '';
-  }
-
   const dominantColorsCache = new Map();
 
   function getCoverDominantColors(url) {
@@ -27512,12 +26930,27 @@ function bindCoverHoldZoom(wrapEl) {
 
   async function ensureInfiniteWaveQueue(force = false) {
     if (!state.isRadioQueue && !force) return false;
-    if (state._waveReplenishBusy) return false;
     const remaining = state.queue.length - 1 - state.queueIndex;
     if (!force && remaining > 3) return false;
-    state._waveReplenishBusy = true;
+    // Skip pressed while more songs are loading waits for those instead of starting the queue over.
+    const queue = state.queue;
+    if (state._waveReplenishQueue === queue) return state._waveReplenish;
+    state._waveReplenishQueue = queue;
+    state._waveReplenish = replenishRadioQueue(queue);
+    try { return await state._waveReplenish; } finally { if (state._waveReplenishQueue === queue) state._waveReplenishQueue = null; }
+  }
+
+  async function replenishRadioQueue(queue) {
     try {
       const port = state.serverPort || 38472;
+      let incoming = [];
+      if (state.radioSeed) {
+        incoming = await fetchSongRadio(state.radioSeed);
+        if (!incoming.length && state.currentTrack && state.queue === queue) {
+          state.radioSeed = state.currentTrack;
+          incoming = await fetchSongRadio(state.radioSeed);
+        }
+      }
       const taste = typeof computeTasteProfile === 'function' ? await computeTasteProfile() : { seeds: [], topArtists: [] };
       const avoid = typeof getWaveAvoid === 'function' ? getWaveAvoid() : { ids: [], keys: [], artists: [] };
       const seenIds = new Set();
@@ -27533,13 +26966,16 @@ function bindCoverHoldZoom(wrapEl) {
         keys: Array.from(new Set([...(avoid.keys || []), ...seenKeys])).slice(0, 120),
         artists: (avoid.artists || []).slice(0, 40)
       };
-      const res = await fetch('http://127.0.0.1:' + port + '/api/vibe', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ platform: state.platform || 'ytmusic', seeds: taste.seeds || [], topArtists: taste.topArtists || [], avoid: mergedAvoid, count: 12 })
-      });
-      const data = await res.json();
-      const incoming = Array.isArray(data && data.tracks) ? data.tracks : [];
+      if (!incoming.length) {
+        const res = await fetch('http://127.0.0.1:' + port + '/api/vibe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ platform: state.platform || 'ytmusic', seeds: taste.seeds || [], topArtists: taste.topArtists || [], avoid: mergedAvoid, count: 12 })
+        });
+        const data = await res.json();
+        incoming = Array.isArray(data && data.tracks) ? data.tracks : [];
+      }
+      if (state.queue !== queue) return false; // another list was started meanwhile
       const fresh = [];
       for (const t of incoming) {
         if (!t || !t.title || (!t.id && !t.url)) continue;
@@ -27564,7 +27000,7 @@ function bindCoverHoldZoom(wrapEl) {
         }
         return true;
       }
-    } catch (_) {} finally { state._waveReplenishBusy = false; }
+    } catch (_) {}
     return false;
   }
 
@@ -27620,8 +27056,9 @@ function bindCoverHoldZoom(wrapEl) {
     if (myWaveCurrentTracks && myWaveCurrentTracks.length > 0) {
       state.isRadioQueue = true;
       state.myWaveActive = true;
+      state.radioSeed = null;
       const startIdx = (currentWaveFocusedIndex >= 0 && currentWaveFocusedIndex < myWaveCurrentTracks.length) ? currentWaveFocusedIndex : 0;
-      playTrack(myWaveCurrentTracks[startIdx], [...myWaveCurrentTracks], startIdx);
+      playTrack(myWaveCurrentTracks[startIdx], [...myWaveCurrentTracks], startIdx, 'radio');
       showToast('Playing For you');
     }
   }
@@ -27806,8 +27243,9 @@ function bindCoverHoldZoom(wrapEl) {
         if (mode === 'wave') {
           state.isRadioQueue = true;
           state.myWaveActive = true;
+          state.radioSeed = null;
           const waveQueue = [...myWaveCurrentTracks];
-          playTrack(track, waveQueue, curIdx);
+          playTrack(track, waveQueue, curIdx, 'radio');
         } else {
           state.isRadioQueue = false;
           state.myWaveActive = false;
@@ -28442,106 +27880,6 @@ function bindCoverHoldZoom(wrapEl) {
     }).observe(spMadeRow, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
   }
 
-  function renderQuickAccess() {
-    const sec = document.getElementById('sp-quick-sec');
-    const container = document.getElementById('sp-quick');
-    if (!sec || !container) return;
-    if (!getAdv('jump_back', true)) {
-      sec.hidden = true;
-      return;
-    }
-    sec.hidden = false;
-    container.innerHTML = '';
-
-    const favCount = (state.favorites || []).length;
-    const likedTile = document.createElement('div');
-    likedTile.className = 'sp-tile';
-    likedTile.innerHTML = `
-      <div class="sp-heart">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
-          <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
-        </svg>
-      </div>
-      <div class="sp-tile-text">
-        <div class="sp-tile-title sp-fade">Liked songs</div>
-        ${favCount > 0 ? `<div class="sp-tile-sub sp-fade">${favCount} songs</div>` : ''}
-      </div>
-    `;
-    likedTile.addEventListener('click', () => {
-      switchView('favorites');
-    });
-    container.appendChild(likedTile);
-
-    const rawHist = Array.isArray(state.history) ? state.history : [];
-    const seenTracks = new Set();
-    const recentTracks = [];
-    for (const t of rawHist) {
-      if (!t) continue;
-      const canId = (typeof getTrackCanonicalId === 'function' ? getTrackCanonicalId(t) : '') || t.id || `${t.artist || ''}::${t.title || ''}`;
-      if (!canId || seenTracks.has(canId)) continue;
-      seenTracks.add(canId);
-      recentTracks.push(t);
-      if (recentTracks.length >= 5) break;
-    }
-
-    recentTracks.forEach(track => {
-      const tile = document.createElement('div');
-      tile.className = 'sp-tile';
-      const thumb = (typeof getTrackThumbUrl === 'function' ? getTrackThumbUrl(track) : '') || track.thumbnail || track.cover || '';
-      applyCoverTintToCard(tile, thumb);
-      const tileCover = document.createElement('div');
-      tileCover.className = 'sp-tile-cover';
-      appendCoverImage(tileCover, thumb);
-      tile.appendChild(tileCover);
-      const text = document.createElement('div');
-      text.className = 'sp-tile-text';
-      const title = document.createElement('div');
-      title.className = 'sp-tile-title sp-fade';
-      title.textContent = track.title || 'Untitled';
-      const sub = document.createElement('div');
-      sub.className = 'sp-tile-sub sp-fade';
-      sub.textContent = track.artist || track.uploader || 'Unknown artist';
-      text.appendChild(title);
-      text.appendChild(sub);
-      tile.appendChild(text);
-      tile.addEventListener('click', () => {
-        playTrack(track);
-      });
-      container.appendChild(tile);
-    });
-
-    if (recentTracks.length < 5 && Array.isArray(state.playlists)) {
-      const needed = 5 - recentTracks.length;
-      const playlists = state.playlists.slice(0, needed);
-      playlists.forEach(pl => {
-        const tile = document.createElement('div');
-        tile.className = 'sp-tile';
-        const plThumb = pl.cover || (pl.tracks && pl.tracks[0] ? getTrackThumbUrl(pl.tracks[0]) : '');
-        applyCoverTintToCard(tile, plThumb);
-        const coverDiv = document.createElement('div');
-        coverDiv.className = 'playlist-cover-art';
-        renderPlaylistCover(coverDiv, pl, 64);
-        const text = document.createElement('div');
-        text.className = 'sp-tile-text';
-        const title = document.createElement('div');
-        title.className = 'sp-tile-title sp-fade';
-        title.textContent = pl.name || 'Untitled';
-        const sub = document.createElement('div');
-        sub.className = 'sp-tile-sub sp-fade';
-        const trackCount = (pl.tracks || []).length;
-        sub.textContent = `${trackCount} tracks`;
-        text.appendChild(title);
-        text.appendChild(sub);
-        tile.appendChild(coverDiv);
-        tile.appendChild(text);
-        tile.addEventListener('click', () => {
-          openPlaylistDetail(pl.id);
-        });
-        container.appendChild(tile);
-      });
-    }
-  }
-
   function getMix4Covers(mix) {
     if (!mix || !Array.isArray(mix.tracks)) return [];
     const covers = [];
@@ -28684,62 +28022,6 @@ function bindCoverHoldZoom(wrapEl) {
     return card;
   }
 
-  async function renderTrending() {
-    const sec = document.getElementById('sp-trend-sec');
-    const row = document.getElementById('sp-trend');
-    if (!sec || !row) return;
-    if (!getAdv('my_wave', true)) {
-      sec.hidden = true;
-      return;
-    }
-
-    const cachedTrend = (window.HomeCache && window.HomeCache.get('home_trending')) || safeJson('riff_trending_cache', null)?.tracks;
-    const rawLocal = safeJson('riff_trending_cache', null);
-    const cacheItem = window.HomeCache && window.HomeCache.store && window.HomeCache.store['home_trending'];
-    const cacheTs = (cacheItem && cacheItem.ts) ? cacheItem.ts : (rawLocal?.ts || 0);
-    const isFresh = cacheTs > 0 && (Date.now() - cacheTs < 12 * 3600 * 1000);
-
-    if (cachedTrend && cachedTrend.length > 0) {
-      renderTrendingCards(row, cachedTrend);
-      sec.hidden = false;
-      if (isFresh) {
-        return;
-      }
-    } else {
-      sec.hidden = false;
-      row.innerHTML = `
-        <div class="m3-spinner-container" style="margin: 24px auto; grid-column: 1 / -1;">
-          <svg class="m3-circular-progress" viewBox="0 0 48 48">
-            <circle class="m3-spinner-track" cx="24" cy="24" r="18" fill="none" stroke-width="4"></circle>
-            <circle class="m3-spinner-head" cx="24" cy="24" r="18" fill="none" stroke-width="4"></circle>
-          </svg>
-        </div>
-      `;
-    }
-
-    try {
-      const port = state.serverPort || 38472;
-      const res = await fetch(`http://127.0.0.1:${port}/api/trending`);
-      const data = await res.json();
-      if (data && data.success && Array.isArray(data.tracks) && data.tracks.length > 0) {
-        if (window.HomeCache) {
-          window.HomeCache.set('home_trending', data.tracks);
-        }
-        try {
-          localStorage.setItem('riff_trending_cache', JSON.stringify({ ts: Date.now(), tracks: data.tracks }));
-        } catch (_) {}
-        renderTrendingCards(row, data.tracks);
-        sec.hidden = false;
-      } else if (!cachedTrend || cachedTrend.length === 0) {
-        sec.hidden = true;
-      }
-    } catch (_) {
-      if (!cachedTrend || cachedTrend.length === 0) {
-        sec.hidden = true;
-      }
-    }
-  }
-
   // Home "History" row: your most recent plays (newest first), in the same card style as the other rows.
   function renderHomeHistory() {
     const sec = document.getElementById('sp-trend-sec');
@@ -28765,26 +28047,6 @@ function bindCoverHoldZoom(wrapEl) {
       row.appendChild(card);
     });
     row.scrollLeft = scroll;
-  }
-
-  function renderTrendingCards(row, tracks) {
-    row.innerHTML = '';
-    const filteredTracks = (tracks || []).filter(t => !isTrackBlocked(t) && !isArtistBlocked(t.artist));
-    filteredTracks.forEach((track, idx) => {
-      const card = spCard({
-        cover: (typeof getTrackThumbUrl === 'function' ? getTrackThumbUrl(track) : '') || track.thumbnail || track.cover || '',
-        title: track.title || 'Untitled',
-        sub: track.artist || track.uploader || 'Unknown artist',
-        isExplicit: isTrackExplicit(track),
-        onClick: () => {
-          state.isRadioQueue = false;
-          playTrack(track, [...filteredTracks], idx);
-        }
-      });
-      row.appendChild(card);
-    });
-    bindHorizontalWheel(row);
-    requestAnimationFrame(() => updateRowFade(row));
   }
 
   const MIX_KEY = 'riff_daily_mixes';
@@ -30034,13 +29296,6 @@ function bindCoverHoldZoom(wrapEl) {
     if (track.thumbnail) coverAnalysisCache.delete(track.thumbnail);
     const art = getTrackArt(track);
     if (art.cover) coverAnalysisCache.delete(art.cover);
-
-    if (track.id) {
-      const cleanId = String(track.id).replace(/[^a-zA-Z0-9_-]/g, '_');
-      if (typeof analysisCache !== 'undefined' && analysisCache.delete) {
-        analysisCache.delete(cleanId);
-      }
-    }
 
     if (state.currentTrack && isSameTrack(state.currentTrack, track)) {
       const thumb = getTrackThumbUrl(state.currentTrack);

@@ -4,7 +4,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/icon-1024.png" width="120" height="120" alt="Soulleak logo">
+  <img src="assets/icon.png" width="120" height="120" alt="Soulleak logo">
 </p>
 
 <h1 align="center">Soulleak</h1>
@@ -161,7 +161,7 @@ Soulleak is built and tested on Windows 10/11. The Linux and macOS build targets
 
 ## Credits
 
-Soulleak is built on [Riff](https://github.com/rootscripts/riff) by rootscripts. Soulleak's interface, presets, mini-player, ranks, badges, and integrations are by **Ali Hayani Mounir**.
+Soulleak is built on [Riff](https://github.com/rootscripts/riff) by rootscripts. Soulleak's interface, presets, mini-player, ranks, badges, and integrations are by **Ali Hayani Mounir**. The playbar customizer and pop-up volume slider are by [moadbakouch](https://github.com/moadbakouch/soulleak).
 
 ## Disclaimer
 

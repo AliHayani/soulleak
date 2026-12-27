@@ -168,26 +168,30 @@ async function getVault() {
   return row ? { vault: row.vault_data || null, updatedAt: row.updated_at || null } : { vault: null, updatedAt: null };
 }
 
-async function putVault(vault) {
+// Saves only over the copy this PC merged with (`seenAt`). If another PC saved in between, nothing is written and the
+// page syncs again: overwriting would lose the other PC's songs, and its next sync would read that as "deleted here".
+async function putVault(vault, seenAt) {
   const token = await accessToken();
   const row = { user_id: session.user.id, username: session.username || '', vault_data: vault, updated_at: new Date().toISOString() };
   if (Buffer.byteLength(JSON.stringify(row)) > MAX_VAULT_BYTES) throw new Error('Your library is too big to sync (over 8 MB).');
-  try {
-    const out = await request('POST', `/rest/v1/${TABLE}?on_conflict=user_id`, { token, body: row, headers: { Prefer: 'resolution=merge-duplicates,return=representation' } });
-    return { updatedAt: (Array.isArray(out) && out[0] && out[0].updated_at) || row.updated_at };
-  } catch (e) {
-    // Without a unique constraint on user_id the upsert is refused (42P10): update the row, or insert it if there's none.
-    if (!(e.body && (e.body.code === '42P10' || e.body.code === '21000'))) throw e;
-    const upd = await request('PATCH', `/rest/v1/${TABLE}?user_id=eq.${encodeURIComponent(session.user.id)}`, { token, body: row, headers: { Prefer: 'return=representation' } });
-    if (Array.isArray(upd) && upd.length) return { updatedAt: upd[0].updated_at || row.updated_at };
-    await request('POST', `/rest/v1/${TABLE}`, { token, body: row, headers: { Prefer: 'return=minimal' } });
-    return { updatedAt: row.updated_at };
+  const headers = { Prefer: 'return=representation' };
+  const stale = () => Object.assign(new Error('Another PC just synced. Trying again.'), { stale: true });
+  const seen = seenAt ? `eq.${encodeURIComponent(seenAt)}` : 'is.null';
+  let out = await request('PATCH', `/rest/v1/${TABLE}?user_id=eq.${encodeURIComponent(session.user.id)}&updated_at=${seen}`, { token, body: row, headers });
+  if (!out || !out.length) {
+    if (seenAt) throw stale();
+    try {
+      out = await request('POST', `/rest/v1/${TABLE}`, { token, body: row, headers });
+    } catch (e) {
+      throw e.body && e.body.code === '23505' ? stale() : e; // another PC created the row first
+    }
   }
+  return { updatedAt: (out && out[0] && out[0].updated_at) || row.updated_at };
 }
 
 const wrap = (fn) => async (_e, ...args) => {
   try { return { ok: true, ...(await fn(...args)) }; } catch (e) {
-    return { ok: false, error: e.message || String(e), offline: !!e.offline, signedOut: !!e.signedOut || !session };
+    return { ok: false, error: e.message || String(e), offline: !!e.offline, stale: !!e.stale, signedOut: !!e.signedOut || !session };
   }
 };
 
@@ -240,11 +244,11 @@ function initCloud() {
     return { updatedAt: (Array.isArray(rows) && rows[0] && rows[0].updated_at) || null };
   });
 
-  handle('cloud-push', async (vault) => {
+  handle('cloud-push', async (vault, seenAt) => {
     if (!vault || typeof vault !== 'object') throw new Error('Nothing to sync.');
-    const p = putVault(vault);
-    pendingPush = p.finally(() => { if (pendingPush === p) pendingPush = null; });
-    return await p;
+    const p = putVault(vault, seenAt);
+    pendingPush = p;
+    try { return await p; } finally { if (pendingPush === p) pendingPush = null; }
   });
 
   // The last synced copy (the "base" of the three-way merge), per cloud user, on disk.

@@ -39,7 +39,7 @@ function decryptAccount(buffer) {
   const decompressed = zlib.inflateRawSync(decrypted);
   return JSON.parse(decompressed.toString('utf8'));
 }
-const { LIBRARY_DIR, DATA_DIR, resolveBinary, tutorialDone, markTutorialDone, readStartupConfig, writeStartupConfig, cookieJarHasYtLogin } = require('../shared/platform');
+const { LIBRARY_DIR, DATA_DIR, CACHE_DIR, setDataDir, resolveBinary, tutorialDone, markTutorialDone, readStartupConfig, writeStartupConfig, cookieJarHasYtLogin } = require('../shared/platform');
 const { getLauncherInfo, installLauncher } = require('./launcher');
 const { createOverlay } = require('./overlay');
 const { getSystemAudioOutputInfo } = require('../shared/audio-output');
@@ -134,8 +134,34 @@ if (process.argv.includes('lyrics') || process.argv.includes('--lyrics')) {
   const cliPath = path.join(__dirname, 'cli.js');
   const child = spawn(process.execPath, [cliPath, 'lyrics'], { stdio: 'inherit', env: Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: '1' }) });
   child.on('exit', (code) => process.exit(code || 0));
-} else {
+} else if (musicFolderReady()) {
   runGUI();
+} else {
+  app.whenReady().then(askAboutMissingMusicFolder);
+}
+
+function musicFolderReady() {
+  try { fs.mkdirSync(CACHE_DIR, { recursive: true }); return true; } catch (_) { return false; }
+}
+
+// The music folder can sit on a drive that is unplugged. The server can't start without it, so ask before loading it.
+function askAboutMissingMusicFolder() {
+  while (!musicFolderReady()) {
+    const choice = dialog.showMessageBoxSync({
+      type: 'warning',
+      title: 'Soulleak',
+      message: "Soulleak can't open your music folder",
+      detail: `${DATA_DIR}\n\nIf it's on another drive, plug it in and choose Retry. With the default folder, songs saved in the old one won't show until you pick it again in Settings.`,
+      buttons: ['Retry', 'Use the default folder', 'Quit'],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true
+    });
+    if (choice === 2) return app.quit();
+    if (choice === 1) { setDataDir(null); break; }
+  }
+  app.relaunch();
+  app.exit();
 }
 
 function runGUI() {
@@ -237,6 +263,7 @@ function runGUI() {
     }
   }
 
+  let saveFailed = false;
   function writeStorageDiskSync(data) {
     // An empty snapshot is never a real save (the page failed to load its data): don't let it replace the file.
     if (!data || typeof data !== 'object' || Object.keys(data).length === 0) return;
@@ -245,11 +272,19 @@ function runGUI() {
     try {
       fs.writeFileSync(file + '.tmp', json, 'utf8');
       renameWithRetry(file + '.tmp', file);
+      saveFailed = false;
     } catch (_) {
       try {
         fs.writeFileSync(FALLBACK_STORAGE_FILE + '.tmp', json, 'utf8');
         renameWithRetry(FALLBACK_STORAGE_FILE + '.tmp', FALLBACK_STORAGE_FILE);
-      } catch (_) {}
+        saveFailed = false;
+      } catch (e) {
+        storageDirty = true; // still unsaved: closing the app tries once more
+        logger.error('Saving the library failed', e);
+        // Say it once, not on every change, until a save works again.
+        if (!saveFailed && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('storage-save-failed');
+        saveFailed = true;
+      }
     }
   }
 
@@ -581,6 +616,10 @@ function runGUI() {
       }
       try { await shell.openExternal(web); return { ok: true, app: false, name: CREATOR_DISCORD_NAME }; } catch (_) {}
       return { ok: false, app: false, name: CREATOR_DISCORD_NAME };
+    });
+
+    require('./android-notice').initAndroidNotice({
+      ipcMain, shell, clipboard, file: path.join(app.getPath('userData'), 'notices.json')
     });
 
     ipcMain.on('open-external', (e, u) => {
@@ -1406,6 +1445,8 @@ function runGUI() {
           const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
           // The renderer can suggest a file name (the account's name); it isn't part of the saved data.
           const data = Object.assign({}, payload || {});
+          // Anyone can open a .rfacc, so the Last.fm login and API keys stay out of it.
+          data.localStorage = Object.fromEntries(Object.entries(data.localStorage || {}).filter(([k]) => !/api_?key|api_?secret|lastfm_sk/i.test(k)));
           const suggested = String(data.suggestedName || 'soulleak-account').replace(/[\\/:*?"<>|]+/g, '').trim().slice(0, 60) || 'soulleak-account';
           delete data.suggestedName;
           const r = await dialog.showSaveDialog(win, {
