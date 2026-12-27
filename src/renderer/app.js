@@ -725,7 +725,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const savedVolumeRaw = parseFloat(localStorage.getItem('riff_volume'));
   const savedVolume = Number.isFinite(savedVolumeRaw) ? Math.max(0, Math.min(1, savedVolumeRaw)) : 0.85;
 
-  const DEFAULT_AUDIO_SETTINGS = { speed: 1.0, speedPitch: 1.0, pitch: 0, reverb: 0, distortion: 0, volume: 1.0, echo: 0, eq: { low: 0, mid: 0, high: 0 }, eqBands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
+  const DEFAULT_AUDIO_SETTINGS = { speed: 1.0, speedPitch: 1.0, pitch: 0, bassEnhance: 0, reverb: 0, distortion: 0, volume: 1.0, echo: 0, eq: { low: 0, mid: 0, high: 0 }, eqBands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
   const DEFAULT_HQ_SETTINGS = { engine: 'hqmusic-3', preset: 'studio', vocal: 0, air: 0, bass: 0 };
   let soundPersistenceEnabled = localStorage.getItem('riff_persist_sound_settings') === '1';
 
@@ -2110,6 +2110,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                           valSpeedPitch: document.getElementById('val-speed-pitch'),
                           sliderPitch: document.getElementById('slider-pitch'),
                           valPitch: document.getElementById('val-pitch'),
+                          sliderBassEnhance: document.getElementById('slider-bass-enhance'),
+                          valBassEnhance: document.getElementById('val-bass-enhance'),
                           sliderReverb: document.getElementById('slider-reverb'),
                           valReverb: document.getElementById('val-reverb'),
                           sliderDistortion: document.getElementById('slider-distortion'),
@@ -3875,6 +3877,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (el.sliderPitch) { el.sliderPitch.value = s.pitch; updateWrap(el.sliderPitch); }
     if (el.valPitch) el.valPitch.textContent = `${s.pitch > 0 ? '+' : ''}${s.pitch} st`;
+
+    if (el.sliderBassEnhance) { el.sliderBassEnhance.value = s.bassEnhance || 0; updateWrap(el.sliderBassEnhance); }
+    if (el.valBassEnhance) el.valBassEnhance.textContent = `${Math.round(s.bassEnhance || 0)}%`;
 
     if (el.sliderReverb) { el.sliderReverb.value = s.reverb; updateWrap(el.sliderReverb); }
     if (el.valReverb) el.valReverb.textContent = `${s.reverb}%`;
@@ -9299,7 +9304,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     renderPresets();
     if (activeTweenRaf) { cancelAnimationFrame(activeTweenRaf); activeTweenRaf = null; }
     if (localStorage.getItem('riff_smooth_presets') === 'false') {
-      state.audioSettings = { ...normalized.settings };
+      state.audioSettings = { ...normalized.settings, bassEnhance: Number(state.audioSettings?.bassEnhance) || 0 };
       syncSettingsSlidersToState();
       applyAudioSettings();
       return;
@@ -15596,6 +15601,16 @@ function bindCoverHoldZoom(wrapEl) {
     });
   }
 
+  if (el.sliderBassEnhance) {
+    el.sliderBassEnhance.addEventListener('input', (e) => {
+      initAudioContext();
+      const val = parseInt(e.target.value, 10) || 0;
+      state.audioSettings.bassEnhance = val;
+      if (el.valBassEnhance) el.valBassEnhance.textContent = `${val}%`;
+      applyAudioSettings();
+    });
+  }
+
   if (el.sliderReverb) {
     el.sliderReverb.addEventListener('input', (e) => {
       initAudioContext();
@@ -19966,6 +19981,7 @@ function bindCoverHoldZoom(wrapEl) {
     else if (rate > 1.03) tags.push('Nightcore');
     if ((s.speed || 1) !== 1) tags.push(`${(s.speed || 1).toFixed(2)}x`);
     if (s.pitch) tags.push(`${s.pitch > 0 ? '+' : ''}${s.pitch} st`);
+    if ((s.bassEnhance || 0) > 0) tags.push('Bass');
     if ((s.reverb || 0) > 0) tags.push('Reverb');
     if ((s.echo || 0) > 0) tags.push('Echo');
     if ((s.distortion || 0) > 0) tags.push('Drive');
@@ -20996,7 +21012,7 @@ function bindCoverHoldZoom(wrapEl) {
   // So with "Slowed + reverb" on, resetting Speed & Pitch restores Slowed's speed and leaves the reverb alone.
   const AUDIO_TAB_KEYS = {
     tempo: ['speed', 'speedPitch', 'pitch', 'volume'],
-    effects: ['reverb', 'distortion', 'echo', 'spatial8d'],
+    effects: ['bassEnhance', 'reverb', 'distortion', 'echo', 'spatial8d'],
     eq: ['eq', 'eqBands']
   };
   function presetBaseSettings() {
@@ -21037,7 +21053,7 @@ function bindCoverHoldZoom(wrapEl) {
     btnResetAudio.addEventListener('click', () => {
       localStorage.setItem('soulleak_preset_base', 'p_default');
       state.activePresetId = 'p_default';
-      state.audioSettings = { speed: 1.0, speedPitch: 1.0, pitch: 0, reverb: 0, distortion: 0, volume: 1.0, echo: 0, eq: { low: 0, mid: 0, high: 0 }, eqBands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
+      state.audioSettings = { speed: 1.0, speedPitch: 1.0, pitch: 0, bassEnhance: 0, reverb: 0, distortion: 0, volume: 1.0, echo: 0, eq: { low: 0, mid: 0, high: 0 }, eqBands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
       state.hqSettings = { engine: 'hqmusic-3', preset: 'studio', vocal: 0, air: 0, bass: 0 };
       state.hqEnabled = false;
 
