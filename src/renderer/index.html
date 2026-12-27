@@ -3457,6 +3457,14 @@
         <div class="audio-panel" data-audio-panel="effects">
           <div class="setting-item">
             <div class="setting-item-top">
+              <span class="setting-name">Bass Enhance</span>
+              <span class="setting-value" id="val-bass-enhance">0%</span>
+            </div>
+            <input type="range" class="pill-range" id="slider-bass-enhance" min="0" max="100" step="1" value="0">
+          </div>
+
+          <div class="setting-item">
+            <div class="setting-item-top">
               <span class="setting-name">Reverb</span>
               <span class="setting-value" id="val-reverb">0%</span>
             </div>
@@ -3480,7 +3488,7 @@
           </div>
 
           <div class="audio-tab-reset-row">
-            <button type="button" class="btn-outline-pill audio-tab-reset" data-reset-tab="effects" title="Undo your reverb, distortion and echo changes (back to the last preset)">Reset audio FX</button>
+            <button type="button" class="btn-outline-pill audio-tab-reset" data-reset-tab="effects" title="Undo your bass enhance, reverb, distortion and echo changes (back to the last preset)">Reset audio FX</button>
           </div>
         </div>
 
