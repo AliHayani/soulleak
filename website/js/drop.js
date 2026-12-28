@@ -117,11 +117,10 @@ window.createDrop = function createDrop(canvas) {
     held = { x: e.clientX, y: e.clientY, at: e.timeStamp };
   });
   for (const end of ['pointerup', 'pointercancel']) canvas.addEventListener(end, () => { held = null; });
-  const fit = () => Math.min(1, canvas.clientWidth / canvas.clientHeight) * canvas.clientHeight * 0.298; // pixels for one unit of the model
   return {
     size, draw,
-    // For js/fall.js: how big the drop is, 1 being full size, and how far its beads have spread. Its height and middle, in pixels.
-    grow(body, spread) { born = [body, spread]; }, tall: () => fit() * 2.36, low: () => fit() * 0.08,
+    // For js/fall.js: how big the drop is, 1 being full size, and how far its beads have spread.
+    grow(body, spread) { born = [body, spread]; },
     color(c, still) { goal = window.InkGL.rgb(c); if (!tint || still) tint = [...goal]; },
     run(dt) {
       const ease = (r) => 1 - Math.exp(-dt * r);

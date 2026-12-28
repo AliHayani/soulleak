@@ -11,6 +11,14 @@ if (!process.versions.electron) {
   const os = require('node:os');
   const { execFile } = require('node:child_process');
 
+  test('search engines get one address and valid app data', () => {
+    const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'website', f), 'utf8');
+    const html = read('index.html'), home = html.match(/rel="canonical" href="([^"]+)"/)[1];
+    const app = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
+    assert.deepStrictEqual([app.url, html.match(/og:url" content="([^"]+)"/)[1], read('sitemap.xml').match(/<loc>(.*?)<\/loc>/)[1]], [home, home, home]);
+    assert.ok(!/noindex/.test(html));
+  });
+
   test('the website works like a visitor expects', { timeout: 120000 }, async () => {
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'soulleak-site-'));
     const env = { ...process.env };
@@ -41,7 +49,7 @@ if (!process.versions.electron) {
     const win = new BrowserWindow({ show: false, frame: false, useContentSize: true, width, height, webPreferences: { backgroundThrottling: false } });
     const page = win.webContents;
     page.setAudioMuted(true);
-    page.on('console-message', (e) => { if (e.level === 'error') failed.push(`console: ${e.message}`); });
+    page.on('console-message', (e) => { if (e.level === 'error' || /Content Security Policy directive/.test(e.message)) failed.push(`console: ${e.message}`); });
     await page.loadURL('about:blank');
     page.debugger.attach();
     await page.debugger.sendCommand('Page.enable');
@@ -61,6 +69,8 @@ if (!process.versions.electron) {
   async function visitor() {
     const { win, run, until } = await open(1280, 800, online);
     for (const [kind, link] of [['win', exe], ['android', apk]]) await until(`document.querySelector('[data-dl="${kind}"]').href === '${link}'`, `the ${kind} button gets the newest file`);
+    await until("document.querySelector('[data-sum=\"win\"] code').textContent === 'ab'.repeat(32) && !document.querySelector('[data-sum=\"win\"]').hidden", 'the checksum shows');
+    check(await run("['shape', 'vault', 'stairs', 'soul'].every((id) => document.getElementById(id).width === 300)"), 'the 3D further down has not started yet');
     for (const id of ['slowed', 'nightcore', '8d', 'bathroom', 'ethereal', 'soulbleed', 'vhs', 'original']) {
       await run(pick(id));
       await until(`SoulleakAudio.playing && document.documentElement.dataset.fx === '${id}' && document.querySelectorAll('#presets [aria-pressed="true"]').length === 1 && document.querySelector('[data-preset="${id}"]').ariaPressed === 'true'`, `${id} plays`);
@@ -73,6 +83,12 @@ if (!process.versions.electron) {
     await until("document.getElementById('own-label').textContent === 'My song'", 'an own song opens');
     await give('notes.mp3', '"not music"');
     await until("/can’t read/.test(document.getElementById('own-note').textContent) && document.getElementById('own-label').textContent === 'My song'", 'a broken file is refused and the song stays');
+
+    // Each scene starts on the way down.
+    for (const id of ['shape', 'vault', 'stairs', 'soul']) {
+      await run(`document.getElementById('${id}').scrollIntoView({ behavior: 'instant', block: 'center' })`);
+      await until(`document.getElementById('${id}').width !== 300`, `the ${id} scene starts when it is near`);
+    }
 
     // The browser takes the 3D away: the plain ladder and no falling drop.
     check(await run(climbs), 'the stairs show on a normal screen');
@@ -111,7 +127,7 @@ if (!process.versions.electron) {
     session.defaultSession.protocol.handle('https', (q) => {
       if (q.url.startsWith(online)) return net.fetch(pathToFileURL(path.join(site, new URL(q.url).pathname.replace('/soulleak/', '') || 'index.html')).href);
       const android = q.url.includes('Salah-Elgraini'), url = android ? apk : exe;
-      return new Response(q.url.startsWith('https://api.github.com/') ? JSON.stringify([{ draft: false, prerelease: false, published_at: '2026-12-01T00:00:00Z', assets: [{ name: url.split('/').pop(), size: 1e8, browser_download_url: url }] }]) : '', { headers: { 'access-control-allow-origin': '*' } });
+      return new Response(q.url.startsWith('https://api.github.com/') ? JSON.stringify([{ draft: false, prerelease: false, published_at: '2026-12-01T00:00:00Z', assets: [{ name: url.split('/').pop(), size: 1e8, digest: `sha256:${'ab'.repeat(32)}`, browser_download_url: url }] }]) : '', { headers: { 'access-control-allow-origin': '*' } });
     });
     await Promise.all([visitor, phone, noInk].map((part) => part().catch((e) => failed.push(`${part.name}: ${e.message}`))));
     process.stdout.write(`RESULT ${JSON.stringify({ failed, passed })}\n`, () => app.exit(0));

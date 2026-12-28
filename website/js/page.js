@@ -27,7 +27,15 @@
     letters = [...w.children].map((el) => ({ el, x: el.offsetLeft + el.offsetWidth / 2, pull: 0 }));
   }
   function showWord(id) {
-    word.innerHTML = `<span class="w">${[...WORDS[id]].map((c, i) => `<span class="l" style="--i:${i};--r:${((i * 7 + 3) % 11) / 10}">${c}</span>`).join('')}</span>`;
+    const w = document.createElement('span');
+    w.className = 'w';
+    w.append(...[...WORDS[id]].map((c, i) => {
+      const l = document.createElement('span');
+      l.className = 'l'; l.textContent = c;
+      l.style.setProperty('--i', i); l.style.setProperty('--r', ((i * 7 + 3) % 11) / 10);
+      return l;
+    }));
+    word.replaceChildren(w);
     fitWord();
     if (ink) ink.shape();
   }
@@ -189,7 +197,7 @@
   addEventListener('load', () => idle(() => audio.prepare().catch(() => {})));
 
   // ---- The ink: poured by the music, stirred by the mouse, and it lands on the giant word (see liquid.js) ----
-  let pointer = null, listen = null, raf = 0, last = 0, seen = true, opening = 0, calmSince = 0;
+  let pointer = null, listen = null, raf = 0, last = 0, seen = true, opening = 0, calmSince = 0, inkReady = false;
 
   const hear = (dt) => (listen = listen || window.createListener(audio.analyser, ink.streams))(dt);
 
@@ -205,7 +213,7 @@
       opening -= dt;
       input.levels = Array.from({ length: ink.streams }, (_, s) => Math.max(0, Math.sin(opening * 5 + s * 2.4)) * 0.8);
     }
-    const speed = ink ? ink.run(dt, input) : 0;
+    const speed = inkReady ? ink.run(dt, input) : 0;
     if (scene) scene.run(dt, { angle: audio.time * 0.2 * Math.PI, dial: dialIn.value / 100 });
     pullLetters();
     // Rest when nothing pours and the ink has settled, or after 5 seconds at the latest.
@@ -251,12 +259,18 @@
       new ResizeObserver(() => { ink.size(); ink.draw(); wake(); }).observe(canvas);
       ink.preset(preset, color());
       ink.size();
+      inkReady = true;
       if (calm.matches) still(); else { opening = 2.4; wake(); }
     });
   }
 
   // ---- The 3D ink further down: the drop by the downloads, and the shapes in "What else it does". Steady, never tied to the
   // music, and only moving while on screen. ----
+  // Starting a scene keeps the page busy for a moment, so each one waits until it is about a screen and a half away.
+  function near(el, start) {
+    const watch = new IntersectionObserver(([e]) => { if (e.isIntersecting) { watch.disconnect(); start(); } }, { rootMargin: '150% 0px' });
+    watch.observe(el);
+  }
   function show(canvas, thing) {
     canvas.hidden = !thing; // no empty gap without WebGL 2
     if (!thing) return;
@@ -278,16 +292,20 @@
     document.addEventListener('visibilitychange', wakeUp);
     calm.addEventListener('change', wakeUp);
   }
-  const soul = window.createDrop($('soul'));
-  show($('soul'), soul);
-  if (soul) {
-    const fall = window.createFall($('fall'), $('soul'), soul), set = () => fall(!calm.matches && !$('soul').hidden);
-    calm.addEventListener('change', set);
-    $('soul').addEventListener('webglcontextlost', set); // drop.js has hidden the logo by now
-    set();
-  }
+  // The falling drop runs from the start; the logo it turns into comes later. No scene means no WebGL 2, so no logo either.
+  const fall = window.createFall($('fall'), $('soul')), setFall = () => fall.on(!!scene && !calm.matches && !$('soul').hidden);
+  calm.addEventListener('change', setFall);
+  setFall();
+  near($('soul'), () => {
+    const soul = window.createDrop($('soul'));
+    if (soul) fall.become(soul);
+    show($('soul'), soul);
+    $('soul').addEventListener('webglcontextlost', setFall); // added after drop.js's own, which hides the logo first
+    setFall();
+  });
   // The text beside a scene decides what it shows. hold: how long each stop lasts before it moves on to the next one.
-  function guide(canvas, thing, marks, hold) {
+  const guide = (canvas, make, marks, hold) => near(canvas, () => {
+    const thing = make(canvas);
     show(canvas, thing);
     if (!thing) return;
     const follow = () => {
@@ -301,9 +319,9 @@
     addEventListener('scroll', follow, { passive: true });
     addEventListener('resize', follow);
     follow();
-  }
-  guide($('shape'), window.createStory($('shape')), [...$('facts').querySelectorAll('dt')], 0.32);
-  guide($('vault'), window.createVault($('vault')), [...$('saves').querySelectorAll('h2, h3')], 0.1);
+  });
+  guide($('shape'), window.createStory, [...$('facts').querySelectorAll('dt')], 0.32);
+  guide($('vault'), window.createVault, [...$('saves').querySelectorAll('h2, h3')], 0.1);
 
   // ---- Ranks: the page holds still while the ink climbs. Without motion or room for it, the plain ladder stays. ----
   {
@@ -324,18 +342,21 @@
         }));
       } else label.firstChild.animate([{ transform: 'translateY(0.25em)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
     });
-    let stairs, wide;
+    let stairs, wide, close = false;
     const climbs = () => $('ranks').classList.contains('climbs');
     const climb = () => {
-      if (!climbs()) return;
+      if (!stairs || !climbs()) return;
       const r = $('climb').getBoundingClientRect(), p = Math.max(0, Math.min(1, -r.top / (r.height - innerHeight))) * ranks.length;
       stairs.go(Math.min(ranks.length - 1, Math.floor(p)));
     };
     const arrange = () => {
       wide = innerWidth;
       const room = !calm.matches && innerHeight >= 600, was = climbs(), r = $('climb').getBoundingClientRect();
-      if (room && stairs === undefined) show($('stairs'), stairs = make());
-      const on = room && !$('stairs').hidden; // hidden: no WebGL 2, or the browser took it away
+      if (room && close && scene && stairs === undefined) {
+        show($('stairs'), stairs = make());
+        $('stairs').addEventListener('webglcontextlost', arrange); // added after story.js's own, which hides the canvas first
+      }
+      const on = room && !!scene && !$('stairs').hidden; // hidden: no WebGL 2, or the browser took it away
       if (on !== was) {
         $('ranks').classList.toggle('climbs', on);
         if (r.top <= 0 && r.bottom > 0) $('ranks').scrollIntoView({ behavior: 'instant' }); // the section just changed height around the reader
@@ -347,7 +368,7 @@
     addEventListener('scroll', climb, { passive: true });
     calm.addEventListener('change', arrange);
     arrange();
-    $('stairs').addEventListener('webglcontextlost', arrange);
+    near($('climb'), () => { close = true; arrange(); });
   }
 
   // ---- Pictures lean towards the mouse ----
@@ -383,7 +404,7 @@
   lit.innerHTML = lit.textContent.split(' ').map((w) => `<span>${w}</span>`).join(' ');
   function light() {
     const r = lit.getBoundingClientRect(), p = calm.matches ? 1 : (innerHeight * 0.92 - r.top) / (innerHeight * 0.4);
-    [...lit.children].forEach((s, i, all) => { s.style.opacity = Math.min(1, Math.max(0.3, p * (all.length + 3) - i)); });
+    [...lit.children].forEach((s, i, all) => { s.style.opacity = Math.min(1, Math.max(0.55, p * (all.length + 3) - i)); });
   }
   addEventListener('scroll', light, { passive: true });
   addEventListener('resize', light);
@@ -428,7 +449,7 @@
       if (rel.draft || rel.prerelease) continue;
       const a = rel.assets.find((x) => file.test(x.name) && x.browser_download_url.startsWith(`https://github.com/${repo}/releases/download/`));
       if (!a) continue;
-      const found = { at: Date.now(), url: a.browser_download_url, version: a.name.match(/\d+(\.\d+)+/)[0], mb: Math.round(a.size / 1048576), date: rel.published_at };
+      const found = { at: Date.now(), url: a.browser_download_url, name: a.name, sum: /^sha256:[0-9a-f]{64}$/.test(a.digest) ? a.digest.slice(7) : '', version: a.name.match(/\d+(\.\d+)+/)[0], mb: Math.round(a.size / 1048576), date: rel.published_at };
       try { sessionStorage.setItem(key, JSON.stringify(found)); } catch (_) {}
       return found;
     }
@@ -436,7 +457,10 @@
   }
   Object.keys(SOURCES).forEach((kind) => latest(kind).then((d) => {
     document.querySelectorAll(`[data-dl="${kind}"]`).forEach((a) => { a.href = d.url; });
-    const day = new Intl.DateTimeFormat('en', { dateStyle: 'long' }).format(new Date(d.date));
-    document.querySelector(`[data-ver="${kind}"]`).textContent = `Version ${d.version}, ${d.mb} MB, ${day}`;
+    const day = Date.parse(d.date), sum = document.querySelector(`[data-sum="${kind}"]`);
+    document.querySelector(`[data-ver="${kind}"]`).textContent = `Version ${d.version}, ${d.mb} MB${day ? `, ${new Intl.DateTimeFormat('en', { dateStyle: 'long' }).format(day)}` : ''}`;
+    sum.hidden = !d.sum;
+    sum.querySelector('span').textContent = d.name;
+    sum.querySelector('code').textContent = d.sum;
   }).catch(() => { /* rate-limited or offline: the buttons already lead to the release pages */ }));
 })();
