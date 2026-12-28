@@ -19,6 +19,10 @@
 </p>
 
 <p align="center">
+  <a href="https://alihayani.github.io/soulleak/">
+    <img src="https://img.shields.io/badge/Website-0B0A10?style=for-the-badge&logo=googlechrome&logoColor=white" height="40" alt="Soulleak website">
+  </a>
+  &nbsp;
   <a href="https://github.com/AliHayani/soulleak/releases">
     <img src="https://img.shields.io/badge/Download-8B5CF6?style=for-the-badge&logo=windows&logoColor=white" height="40" alt="Download">
   </a>
