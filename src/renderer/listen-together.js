@@ -55,16 +55,25 @@
   }
 
   // Your name in a room: one typed in the room panel wins; otherwise your Soulleak nickname (Settings > Account).
-  // Older versions saved an automatic name ("Soul" + 4 digits): it doesn't count as chosen. Empty when there is none.
-  const AUTO_NAME = /^Soul\d{4}$/;
+  // Empty when there is none.
   function getName() {
     let n = '';
     try { n = localStorage.getItem(NAME_KEY) || ''; } catch (_) {}
     n = n.trim().slice(0, 24);
-    if (n && !AUTO_NAME.test(n)) return n;
+    if (n) return n;
     let nick = '';
     try { nick = (localStorage.getItem('riff_user_nickname') || '').trim().slice(0, 24); } catch (_) {}
     return nick === 'User' ? '' : nick;
+  }
+
+  // Up to 1.1.25 an automatic name ("Soul" + 4 digits) was saved here. Dropped once, so that a name like it can still
+  // be typed. Runs from attach(): before that, app.js has not loaded the saved settings yet.
+  function dropAutoName() {
+    try {
+      if (localStorage.getItem('soulleak_lt_auto_name_dropped')) return;
+      if (/^Soul\d{4}$/.test(localStorage.getItem(NAME_KEY) || '')) localStorage.removeItem(NAME_KEY);
+      localStorage.setItem('soulleak_lt_auto_name_dropped', '1');
+    } catch (_) {}
   }
 
   // The name to enter a room with. Saves what is typed in the panel; without any name it asks for one.
@@ -745,6 +754,7 @@
 
   function attach(adapter) {
     app = adapter;
+    dropAutoName();
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initUI, { once: true });
     else initUI();
   }
