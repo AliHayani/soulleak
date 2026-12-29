@@ -3453,14 +3453,16 @@ body:not(.mini) #playbar .playbar-left #btn-playbar-more,
 body:not(.mini) #playbar .playbar-left #btn-playbar-share { display: none !important; }
 /* They appear only while the pointer is on the song title, laid over the title in its own space (the title fades
    out), so the heart and Add-to buttons never move. */
-body.theme-dark #playbar .playbar-left { position: relative; }
-body.theme-dark #playbar .playbar-left:has(.track-meta:hover, #btn-edit-current-track:hover, #btn-playbar-more:hover, #btn-playbar-share:hover) #btn-edit-current-track,
-body.theme-dark #playbar .playbar-left:has(.track-meta:hover, #btn-edit-current-track:hover, #btn-playbar-more:hover, #btn-playbar-share:hover) #btn-playbar-more,
-body.theme-dark #playbar .playbar-left:has(.track-meta:hover, #btn-edit-current-track:hover, #btn-playbar-more:hover, #btn-playbar-share:hover) #btn-playbar-share {
+body:not(.mini) #playbar .playbar-left { position: relative; --sl-title-x: 104px; } /* where the title starts: padding + cover + gap */
+body.theme-dark #playbar .playbar-left { --sl-title-x: 80px; } /* smaller cover */
+body.theme-light:not(.mini) #playbar .playbar-left .track-meta { min-width: 100px; } /* room for the three buttons in narrow windows */
+body:not(.mini) #playbar .playbar-left:has(.track-meta:hover, #btn-edit-current-track:hover, #btn-playbar-more:hover, #btn-playbar-share:hover) #btn-edit-current-track,
+body:not(.mini) #playbar .playbar-left:has(.track-meta:hover, #btn-edit-current-track:hover, #btn-playbar-more:hover, #btn-playbar-share:hover) #btn-playbar-more,
+body:not(.mini) #playbar .playbar-left:has(.track-meta:hover, #btn-edit-current-track:hover, #btn-playbar-more:hover, #btn-playbar-share:hover) #btn-playbar-share {
   display: grid !important;
   position: absolute;
   top: 50%;
-  left: 80px; /* where the title starts: dock padding 14 + cover 48 + gap */
+  left: var(--sl-title-x);
   transform: translateY(-50%);
   z-index: 2;
   width: 32px !important;
@@ -3468,9 +3470,9 @@ body.theme-dark #playbar .playbar-left:has(.track-meta:hover, #btn-edit-current-
   min-width: 32px !important;
 }
 /* Edit, Download, Share, side by side over the title. */
-body.theme-dark #playbar .playbar-left:has(.track-meta:hover, #btn-edit-current-track:hover, #btn-playbar-more:hover, #btn-playbar-share:hover) #btn-playbar-more { left: 114px; }
-body.theme-dark #playbar .playbar-left:has(.track-meta:hover, #btn-edit-current-track:hover, #btn-playbar-more:hover, #btn-playbar-share:hover) #btn-playbar-share { left: 148px; }
-body.theme-dark #playbar .playbar-left:has(.track-meta:hover, #btn-edit-current-track:hover, #btn-playbar-more:hover, #btn-playbar-share:hover) .track-meta { opacity: 0; }
+body:not(.mini) #playbar .playbar-left:has(.track-meta:hover, #btn-edit-current-track:hover, #btn-playbar-more:hover, #btn-playbar-share:hover) #btn-playbar-more { left: calc(var(--sl-title-x) + 34px); }
+body:not(.mini) #playbar .playbar-left:has(.track-meta:hover, #btn-edit-current-track:hover, #btn-playbar-more:hover, #btn-playbar-share:hover) #btn-playbar-share { left: calc(var(--sl-title-x) + 68px); }
+body:not(.mini) #playbar .playbar-left:has(.track-meta:hover, #btn-edit-current-track:hover, #btn-playbar-more:hover, #btn-playbar-share:hover) .track-meta { opacity: 0; }
 body.theme-dark #playbar .scrubber-bar-wrapper { display: contents !important; }
 /* Top strip of the dock: [elapsed] ——— seek bar ——— [duration]. Keeps the row below free for the title. */
 body.theme-dark #playbar #time-current,

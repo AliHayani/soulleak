@@ -10091,7 +10091,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   startButtonShapeSpinners();
 
-  function stopM3SearchLoaderWithError(container, errMessage) {
+  function stopM3SearchLoaderWithError(container, errMessage, title = 'Error while fetching tracks. Please report this to GitHub WITH logs / diagnostics.') {
     if (!container) return;
     if (!container.querySelector('.m3-search-loader-wrap')) {
       renderM3SearchLoader(container, 96);
@@ -10105,7 +10105,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const cleanErr = String(errMessage || 'Unknown network or extractor error').trim();
     slot.innerHTML = `
       <div class="m3-search-error-box">
-        <div class="m3-search-error-title">Error while fetching tracks. Please report this to GitHub WITH logs / diagnostics.</div>
+        <div class="m3-search-error-title">${escapeHtml(title)}</div>
         <div class="m3-search-error-detail">${escapeHtml(cleanErr)}</div>
         <div style="display:flex;gap:8px;margin-top:4px;">
           <button type="button" class="btn-pill-primary" id="btn-copy-search-err" style="height:34px;padding:0 16px;font-size:12.5px;">Copy error & diagnostics</button>
@@ -10500,6 +10500,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       const data = await res.json();
       if (state.searchToken !== searchToken) return;
 
+      if (res.status === 504) { // the music service never answered (25 s)
+        const service = { youtube: 'YouTube', soundcloud: 'SoundCloud' }[state.platform] || 'YouTube Music';
+        stopM3SearchLoaderWithError(el.searchTracksList, 'Your network may be blocking it. Check your connection, then try again.', `Couldn't reach ${service}`);
+        return;
+      }
+
       if (!data.success || !data.tracks) {
         if (state.platform === 'ytmusic') showToast('YouTube Music is unavailable');
         throw new Error(data.error || 'Failed to load search results');
@@ -10565,7 +10571,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             } catch (err) {
               console.error('Infinite scroll search error:', err);
             } finally {
-              state.searchLoadingMore = false;
+              if (state.searchToken === token) state.searchLoadingMore = false; // a newer search has its own loading
             }
           }
         }
