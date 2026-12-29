@@ -79,10 +79,14 @@ if (!process.versions.electron) {
 
     // A visitor's own song: one second of a tone, then a file that isn't music.
     const give = (name, bytes) => run(`(() => { const t = new DataTransfer(); t.items.add(new File([${bytes}], '${name}')); const f = document.getElementById('own-file'); f.files = t.files; f.dispatchEvent(new Event('change')); })()`);
-    await give('My song.wav', '(() => { const n = 8000, d = new DataView(new ArrayBuffer(44 + n * 2)), s = (o, x) => [...x].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0))); s(0, "RIFF"); d.setUint32(4, 36 + n * 2, true); s(8, "WAVEfmt "); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, n, true); d.setUint32(28, n * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); s(36, "data"); d.setUint32(40, n * 2, true); for (let i = 0; i < n; i++) d.setInt16(44 + i * 2, Math.sin(i / 3) * 9000, true); return d.buffer; })()');
+    const tone = '(() => { const n = 8000, d = new DataView(new ArrayBuffer(44 + n * 2)), s = (o, x) => [...x].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0))); s(0, "RIFF"); d.setUint32(4, 36 + n * 2, true); s(8, "WAVEfmt "); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, n, true); d.setUint32(28, n * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); s(36, "data"); d.setUint32(40, n * 2, true); for (let i = 0; i < n; i++) d.setInt16(44 + i * 2, Math.sin(i / 3) * 9000, true); return d.buffer; })()';
+    await give('My song.wav', tone);
     await until("document.getElementById('own-label').textContent === 'My song'", 'an own song opens');
     await give('notes.mp3', '"not music"');
     await until("/can’t read/.test(document.getElementById('own-note').textContent) && document.getElementById('own-label').textContent === 'My song'", 'a broken file is refused and the song stays');
+
+    await give('clip.mp4', tone);
+    await until("/Only audio files/.test(document.getElementById('own-note').textContent) && document.getElementById('own-label').textContent === 'My song'", 'a file that is not audio is refused and the song stays');
 
     // Each scene starts on the way down.
     for (const id of ['shape', 'vault', 'stairs', 'soul']) {

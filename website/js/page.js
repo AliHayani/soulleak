@@ -150,9 +150,12 @@
 
   // ---- The visitor's own song. The file is read here and never uploaded. ----
   const ownNote = $('own-note'), ownHint = ownNote.textContent, file = $('own-file');
+  const NOT_AUDIO = 'Only audio files work here: MP3, WAV, M4A, AAC, FLAC, OGG or OPUS.';
   let asked = 0;
   async function useSong(f) {
     const ask = ++asked;
+    // The file picker can be switched to "All files", and dropping a file skips it.
+    if (!/\.(mp3|wav|m4a|aac|flac|ogg|opus)$/i.test(f.name)) { ownNote.textContent = NOT_AUDIO; return; }
     ownNote.textContent = 'Opening your song…';
     try {
       const song = await audio.decode(f);
@@ -167,7 +170,7 @@
       if (navigator.userActivation && !navigator.userActivation.hasBeenActive) ownNote.textContent = 'Your song is ready. Press play.';
       else start();
     } catch (err) {
-      if (ask === asked) ownNote.textContent = err.message === 'long' ? 'That one is too long for the page. Pick a song under 15 minutes.' : 'This browser can’t read that file. Try an MP3, M4A or WAV.';
+      if (ask === asked) ownNote.textContent = err.message === 'video' ? NOT_AUDIO : err.message === 'long' ? 'That one is too long for the page. Pick a song under 15 minutes.' : 'This browser can’t read that file. Try an MP3, M4A or WAV.';
     }
   }
   $('own-pick').addEventListener('click', () => { audio.unlock(); file.click(); });

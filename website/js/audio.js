@@ -281,9 +281,9 @@
     const url = URL.createObjectURL(file);
     try {
       const seconds = await new Promise((ok, no) => {
-        const probe = new Audio();
+        const probe = document.createElement('video'); // plays audio too, and shows when a video was renamed to .mp3
         probe.preload = 'metadata';
-        probe.onloadedmetadata = () => ok(probe.duration);
+        probe.onloadedmetadata = () => (probe.videoWidth ? no(new Error('video')) : ok(probe.duration));
         probe.onerror = () => no(new Error('unreadable'));
         probe.src = url;
       });
