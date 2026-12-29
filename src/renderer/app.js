@@ -19861,7 +19861,7 @@ function bindCoverHoldZoom(wrapEl) {
   setInterval(() => {
     const audio = el.nativeAudio;
     const t = state.currentTrack;
-    if (!state.isPlaying || !audio || audio.paused || !t) return;
+    if (!state.isPlaying || state.isMuted || !state.volume || !audio || audio.paused || !t) return;
     // Rank XP is saved every 15 s, on close, and when the song changes.
     if (t !== lastStatsTrack) { if (lastStatsTrack) flushStats(); lastStatsTrack = t; }
     bumpStat('total', 1, 'All listening');
