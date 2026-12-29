@@ -281,7 +281,9 @@
     const url = URL.createObjectURL(file);
     try {
       const seconds = await new Promise((ok, no) => {
-        const probe = document.createElement('video'); // plays audio too, and shows when a video was renamed to .mp3
+        // Plays audio too, and shows when a video was renamed to .mp3.
+        // shortcut: a video format this browser can't show passes as audio (only its sound plays), read the file header if that ever matters
+        const probe = document.createElement('video');
         probe.preload = 'metadata';
         probe.onloadedmetadata = () => (probe.videoWidth ? no(new Error('video')) : ok(probe.duration));
         probe.onerror = () => no(new Error('unreadable'));

@@ -78,7 +78,7 @@ if (!process.versions.electron) {
     await until('(() => { const d = new Uint8Array(1024); SoulleakAudio.analyser.getByteTimeDomainData(d); return Math.max(...d) > 140; })()', 'the demo can be heard');
 
     // A visitor's own song: one second of a tone, then a file that isn't music.
-    const give = (name, bytes) => run(`(() => { const t = new DataTransfer(); t.items.add(new File([${bytes}], '${name}')); const f = document.getElementById('own-file'); f.files = t.files; f.dispatchEvent(new Event('change')); })()`);
+    const giving = (name, bytes) => `(() => { const t = new DataTransfer(); t.items.add(new File([${bytes}], '${name}')); const f = document.getElementById('own-file'); f.files = t.files; f.dispatchEvent(new Event('change')); })()`, give = (name, bytes) => run(giving(name, bytes));
     const tone = '(() => { const n = 8000, d = new DataView(new ArrayBuffer(44 + n * 2)), s = (o, x) => [...x].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0))); s(0, "RIFF"); d.setUint32(4, 36 + n * 2, true); s(8, "WAVEfmt "); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, n, true); d.setUint32(28, n * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); s(36, "data"); d.setUint32(40, n * 2, true); for (let i = 0; i < n; i++) d.setInt16(44 + i * 2, Math.sin(i / 3) * 9000, true); return d.buffer; })()';
     await give('My song.wav', tone);
     await until("document.getElementById('own-label').textContent === 'My song'", 'an own song opens');
@@ -87,6 +87,11 @@ if (!process.versions.electron) {
 
     await give('clip.mp4', tone);
     await until("/Only audio files/.test(document.getElementById('own-note').textContent) && document.getElementById('own-label').textContent === 'My song'", 'a file that is not audio is refused and the song stays');
+
+    await run(`${giving('Second.wav', tone)}; ${giving('photo.png', '"x"')}`);
+    await until("document.getElementById('own-label').textContent === 'Second'", 'a refused file does not cancel the song that is opening');
+    await give('video.mp3', "Uint8Array.from(atob('GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAG6EU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHGTbuMU6uEElTDZ1OsggEiTbuMU6uEHFO7a1OsggGk7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmoCrXsYMPQkBNgIRMYXZmV0GETGF2ZkSJiEBZAAAAAAAAFlSua9euAQAAAAAAAE7XgQFzxYgAAAAAAAAAAZyBACK1nIN1bmSIgQCGhVZfVlA4g4EBI+ODhAX14QDgkLCBELqBEJqBAlWwhFW5gQFV7oEA7AEAAAAAAAACAAASVMNn0HNzzWPAi2PFiAAAAAAAAAABZ8iYRaOHRU5DT0RFUkSHi0xhdmMgbGlidnB4Z8ihRaOIRFVSQVRJT05Eh5MwMDowMDowMC4xMDAwMDAwMDAAH0O2dajngQCjo4EAAIAQAgCdASoQABAAAEcIhYWIhYSIAgIADA1gAP7/q1CAHFO7a5G7j7OBALeK94EB8YIBd/CBAw=='), (c) => c.charCodeAt(0))");
+    await until("/Only audio files/.test(document.getElementById('own-note').textContent) && document.getElementById('own-label').textContent === 'Second'", 'a video renamed to .mp3 is refused');
 
     // Each scene starts on the way down.
     for (const id of ['shape', 'vault', 'stairs', 'soul']) {

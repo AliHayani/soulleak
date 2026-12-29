@@ -153,9 +153,9 @@
   const NOT_AUDIO = 'Only audio files work here: MP3, WAV, M4A, AAC, FLAC, OGG or OPUS.';
   let asked = 0;
   async function useSong(f) {
-    const ask = ++asked;
     // The file picker can be switched to "All files", and dropping a file skips it.
     if (!/\.(mp3|wav|m4a|aac|flac|ogg|opus)$/i.test(f.name)) { ownNote.textContent = NOT_AUDIO; return; }
+    const ask = ++asked;
     ownNote.textContent = 'Opening your song…';
     try {
       const song = await audio.decode(f);
