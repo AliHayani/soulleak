@@ -34,10 +34,12 @@ test('a search made while the connection is down is tried again next time', asyn
   const search = () => new Promise((resolve, reject) => http.get({ host: '127.0.0.1', port, path: '/api/search?q=first%20run%20test', headers: { 'x-riff-token': getServerToken() } }, (res) => {
     let body = '';
     res.on('data', (c) => (body += c));
-    res.on('end', () => resolve(JSON.parse(body)));
+    res.on('end', () => resolve({ status: res.statusCode, ...JSON.parse(body) }));
   }).on('error', reject));
   try {
-    assert.deepStrictEqual((await search()).tracks, []);
+    const answer = await search();
+    assert.deepStrictEqual(answer.tracks, []);
+    assert.strictEqual(answer.status, 504, 'the window says the network is the problem, not "no songs"');
     const first = tries;
     await search();
     assert.ok(first > 0 && tries > first, `it asked the internet again (${first} then ${tries})`);

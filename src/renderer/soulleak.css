@@ -3503,10 +3503,16 @@ body.theme-dark #playbar #scrubber-track {
 /* Tighter tools on the right so the dock fits 960 px. */
 body.theme-dark #playbar .playbar-right { gap: 4px !important; }
 
-/* Narrow windows: drop two of the less-used tools before anything clips. */
+/* Narrow windows: drop the less-used tools before anything clips. */
+@media (max-width: 1220px) {
+  body:not(.mini) #playbar .visualizer-container,
+  body:not(.mini) #playbar #btn-ob-visualizer,
+  body:not(.mini) #playbar #btn-ob-miniplayer,
+  body:not(.mini) #playbar #btn-ob-presets { display: none !important; }
+}
 @media (max-width: 1100px) {
-  body.theme-dark #playbar #btn-ob-visualizer,
-  body.theme-dark #playbar #btn-ob-miniplayer { display: none !important; }
+  body:not(.mini) #playbar #btn-toggle-lyrics-panel, /* the title bar has one */
+  body:not(.mini) #playbar #btn-ob-addto { display: none !important; }
 }
 body.theme-dark #playbar .playbar-right .visualizer-container { display: none !important; }
 body.theme-dark #playbar .playbar-right .btn-icon-pill { width: 34px !important; height: 34px !important; min-width: 34px !important; }

@@ -381,7 +381,7 @@ function runGUI() {
     ? { ...bounds }
     : {};
 
-    const minW = 800;
+    const minW = 960;
     const minH = 540;
 
     const width = Math.max(minW, Math.min(sourceBounds.width || 0, primaryWorkArea.width));
@@ -455,7 +455,7 @@ function runGUI() {
       y: initialBounds.y,
       width: initialBounds.width,
       height: initialBounds.height,
-      minWidth: 800,
+      minWidth: 960, // the narrowest the player bar fits
       minHeight: 540,
                                    backgroundColor: firstRun ? '#141218' : '#000000',
                                    title: 'Soulleak',
@@ -1401,7 +1401,7 @@ function runGUI() {
           preMiniLyricsH = null;
           mainWindow.setAlwaysOnTop(false);
           syncWindowButtons();
-          mainWindow.setMinimumSize(800, 540);
+          mainWindow.setMinimumSize(960, 540);
           if (preMiniBounds) {
             mainWindow.setBounds(clampBoundsToDisplay(preMiniBounds));
           } else {

@@ -2504,6 +2504,12 @@ async function ytmusicSearch(query, options = {}) {
   return [];
 }
 
+// The searches hide their own errors, so an empty list can also mean the network blocks the service.
+const SEARCH_HOSTS = { soundcloud: 'api-v2.soundcloud.com', youtube: 'www.youtube.com', ytmusic: 'music.youtube.com' };
+function canReachSearch(platform) {
+  return fetch(`https://${SEARCH_HOSTS[platform] || SEARCH_HOSTS.ytmusic}/`, { method: 'HEAD', signal: AbortSignal.timeout(5000) }).then(() => true, () => false);
+}
+
 async function handleSearch(req, res, query, platform = 'ytmusic', limit = 12, offset = 0) {
   limit = Math.max(1, parseInt(limit, 10) || 12);
   offset = Math.max(0, parseInt(offset, 10) || 0);
@@ -2532,6 +2538,11 @@ async function handleSearch(req, res, query, platform = 'ytmusic', limit = 12, o
     pool = cleanSearchResults(pool, qStr);
     if ((platform === 'ytmusic' || platform === 'youtube') && pool.length === 0) {
       pool = await fetchMetadataSearchFallback(qStr, 30);
+    }
+    if (!pool.length && !(await canReachSearch(platform))) {
+      if (res.headersSent) return; // the 25 s watchdog already answered
+      res.writeHead(504, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: 'network', tracks: [] }));
     }
     // Nothing found can also mean the connection dropped: remembering it would keep the search empty for 5 minutes.
     if (pool.length) {

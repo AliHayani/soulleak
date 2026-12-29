@@ -2,7 +2,6 @@ const { app, ipcMain, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
-const CHECK_DELAY_MS = 1500;
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 
 function readIgnored(file) {
@@ -165,7 +164,7 @@ function initUpdater(getWindow) {
       autoUpdater.on('update-downloaded', () => {
         isDownloaded = true;
         if (installNow) {
-          autoUpdater.quitAndInstall();
+          autoUpdater.quitAndInstall(true, true); // no installer window, then reopen Soulleak
         } else {
           send('update-ready', { version: current && current.version });
           send('update-downloaded', {
@@ -212,7 +211,7 @@ function initUpdater(getWindow) {
     installNow = true;
     if (autoUpdater && canInstall) {
       if (isDownloaded) {
-        autoUpdater.quitAndInstall();
+        autoUpdater.quitAndInstall(true, true); // no installer window, then reopen Soulleak
       } else {
         // Still downloading: the 'update-downloaded' handler installs as soon as it finishes.
         autoUpdater.downloadUpdate().catch(() => {});
@@ -241,7 +240,9 @@ function initUpdater(getWindow) {
     }
   });
 
-  setTimeout(check, CHECK_DELAY_MS);
+  // The window says when it is listening: checking earlier lost the update popup on slow starts.
+  try { ipcMain.removeAllListeners('updates-ready'); } catch (_) {}
+  ipcMain.on('updates-ready', () => check());
   setInterval(check, CHECK_EVERY_MS).unref();
 }
 

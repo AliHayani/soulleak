@@ -10500,7 +10500,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const data = await res.json();
       if (state.searchToken !== searchToken) return;
 
-      if (res.status === 504) { // the music service never answered (25 s)
+      if (res.status === 504) { // the network blocks the music service, or it never answered
         const service = { youtube: 'YouTube', soundcloud: 'SoundCloud' }[state.platform] || 'YouTube Music';
         stopM3SearchLoaderWithError(el.searchTracksList, 'Your network may be blocking it. Check your connection, then try again.', `Couldn't reach ${service}`);
         return;
@@ -21532,6 +21532,8 @@ function bindCoverHoldZoom(wrapEl) {
         if (label) label.textContent = (d?.percent || 0) + '%';
       });
     }
+
+    if (api && api.updatesReady) api.updatesReady();
 
     const btnUpdateNow = document.getElementById('btn-update-now');
     if (btnUpdateNow) {
