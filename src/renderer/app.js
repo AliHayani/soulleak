@@ -643,7 +643,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   let closingSyncModal = false;
   function closeModal(elModal) {
     if (!elModal) return;
-    if (elModal.id === 'tools-install-modal' && (!state || !state.toolsReady)) return;
+    if (elModal.id === 'tools-install-modal' && (!state || !(state.toolsReady || state.toolsFailed))) return;
     if (typeof el !== 'undefined' && el && elModal === el.syncModeOverlay) {
       if (!closingSyncModal && syncState && syncState.active) {
         closingSyncModal = true;
@@ -3811,9 +3811,22 @@ document.addEventListener('DOMContentLoaded', async () => {
     window.electronAPI.onWindowVisibility(visible => handleVisibilityChange(visible));
   }
 
+  // The CSS holds every animation still while another app has the focus. Animations that end (a page or a row fading in)
+  // would stay at their first frame, invisible, until the next click on the window: take those to their end.
+  let settleTimer = null;
+  const settleAnimations = () => {
+    for (const a of document.getAnimations()) {
+      if (a.playState === 'paused' && a.effect && a.effect.getTiming().iterations !== Infinity) a.finish();
+    }
+  };
   const setUnfocused = (unfocused) => {
     if (unfocused === document.body.classList.contains('unfocused')) return;
     document.body.classList.toggle('unfocused', unfocused);
+    clearInterval(settleTimer);
+    if (unfocused) {
+      settleAnimations();
+      settleTimer = setInterval(settleAnimations, 1000);
+    }
   };
   window.addEventListener('blur', () => setUnfocused(true));
   window.addEventListener('focus', () => setUnfocused(false));
@@ -10529,9 +10542,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (el.mainContent.scrollTop + el.mainContent.clientHeight >= el.mainContent.scrollHeight - 280) {
           if (state.searchHasMore && !state.searchLoadingMore && state.searchQuery) {
             state.searchLoadingMore = true;
+            const token = state.searchToken;
             try {
               const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/search?q=${encodeURIComponent(state.searchQuery)}&platform=${state.platform}&limit=12&offset=${state.searchOffset}`);
               const moreData = await res.json();
+              if (state.searchToken !== token) return; // another search started meanwhile
               if (moreData && moreData.success && Array.isArray(moreData.tracks) && moreData.tracks.length > 0) {
                 const moreTracks = moreData.tracks;
                 // Same array the list was rendered from: rows it doesn't know about vanish on the next scroll.
@@ -11609,7 +11624,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       container.style.paddingTop = '0px';
       container.style.paddingBottom = '0px';
       const emptyMessages = {
-        search: 'No matching tracks. Try a different search',
+        search: 'No matching tracks. Try other words, or check your internet connection',
         favorites: 'No favourites yet. Use the heart on a track to save it',
         playlist: 'This playlist is empty',
         'offline-vault': 'No offline songs yet. Songs you play a few times are saved here automatically',
@@ -20289,7 +20304,8 @@ function bindCoverHoldZoom(wrapEl) {
   function applyWelcomeResult(d) {
     if (!d) return;
     function setSwitch(btn, on) { if (btn && btn.classList.contains('active') !== !!on) btn.click(); }
-    if (d.theme) {
+    // Dark is how the app already looks: applying it would swap Soulleak's violet for a duller one.
+    if (d.theme && d.theme.preset !== 'dark') {
       const modeBtn = document.querySelector(`.theme-mode-btn[data-theme-mode="${d.theme.b < 50 ? 'dark' : 'light'}"]`);
       if (modeBtn) modeBtn.click();
       const sH = document.getElementById('slider-theme-hue');
@@ -21680,7 +21696,7 @@ function bindCoverHoldZoom(wrapEl) {
       const openModals = Array.from(document.querySelectorAll('.modal-backdrop:not(.hidden)'));
       if (openModals.length > 0) {
         const topModal = openModals[openModals.length - 1];
-        if (topModal.id === 'tools-install-modal' && (!state || !state.toolsReady)) {
+        if (topModal.id === 'tools-install-modal' && (!state || !(state.toolsReady || state.toolsFailed))) {
           e.preventDefault();
           return;
         }
@@ -28981,6 +28997,7 @@ function bindCoverHoldZoom(wrapEl) {
     const prog = status.progress || {};
     const errorMsg = status.error || prog.error || '';
     const isError = Boolean(errorMsg || prog.status === 'error');
+    state.toolsFailed = isError;
     const pct = typeof status.percent === 'number' ? status.percent : (typeof prog.percent === 'number' ? prog.percent : 0);
     const step = status.step || (prog.tool ? `downloading ${prog.tool}` : '');
 
@@ -29074,6 +29091,7 @@ function bindCoverHoldZoom(wrapEl) {
         btnRetry.textContent = 'Retry download';
         btnRetry.style.display = 'inline-flex';
       }
+      if (btnDismiss) btnDismiss.style.display = 'inline-flex'; // your own files and saved songs still play
     } else {
       if (errEl) errEl.style.display = 'none';
       if (btnRetry) btnRetry.style.display = 'none';
@@ -29212,7 +29230,6 @@ function bindCoverHoldZoom(wrapEl) {
 
   if (btnDismissToolsModal && toolsModal) {
     btnDismissToolsModal.addEventListener('click', () => {
-      if (!state.toolsReady) return;
       closeModal(toolsModal);
     });
   }

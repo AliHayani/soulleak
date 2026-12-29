@@ -457,7 +457,7 @@ function runGUI() {
       height: initialBounds.height,
       minWidth: 800,
       minHeight: 540,
-                                   backgroundColor: firstRun ? '#8d5ef2' : '#000000',
+                                   backgroundColor: firstRun ? '#141218' : '#000000',
                                    title: 'Soulleak',
                                    icon: path.join(__dirname, '../../assets', 'icon.png'),
                                    frame: IS_MAC,
@@ -568,6 +568,17 @@ function runGUI() {
         exitFadeDone = true;
         app.quit();
       }, EXIT_FADE_MS + 150);
+    });
+
+    // The mini-player is a window too: without this it would keep a closed app running, unseen.
+    mainWindow.on('closed', () => { if (!IS_MAC) app.quit(); });
+    // A crashed page leaves a blank window: load it again, but not in a loop.
+    let lastCrash = 0;
+    mainWindow.webContents.on('render-process-gone', (e, details) => {
+      if (details.reason === 'clean-exit' || isQuitting || mainWindow.isDestroyed()) return;
+      logger.error('The window crashed', new Error(details.reason));
+      if (Date.now() - lastCrash > 30000) mainWindow.webContents.reload();
+      lastCrash = Date.now();
     });
 
     discordRPC.initRPC();

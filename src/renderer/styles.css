@@ -3845,7 +3845,7 @@ body.perf .playbar .time-label { transition: none !important; }
   justify-content: space-between;
   padding: 24px 8px 12px 8px;
   margin-top: 16px;
-  opacity: 0.5;
+  opacity: 0.8;
   transition: opacity var(--transition-fast);
 }
 .settings-credits:hover {
