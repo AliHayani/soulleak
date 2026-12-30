@@ -308,6 +308,17 @@ document.addEventListener('DOMContentLoaded', async () => {
       .replace(/'/g, '&#39;');
   }
 
+  // Invisible direction characters in a name flip the rest of the sentence backwards.
+  function stripDirection(text) {
+    return String(text == null ? '' : text).replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '');
+  }
+
+  // A playlist name for use in a sentence; one with nothing visible in it reads "Untitled".
+  function playlistLabel(pl) {
+    const name = stripDirection(pl.name).trim();
+    return /[^\p{C}\p{Z}\u115F\u1160\u2800\u3164\uFFA0]/u.test(name) ? name : 'Untitled';
+  }
+
   function cleanTrackId(id) {
     return String(id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
   }
@@ -472,7 +483,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function showToast(message, type = 'info', duration = null) {
     if (!message) return;
-    message = t(message);
+    message = stripDirection(t(message));
     if (toastQueue.length >= MAX_QUEUED_TOASTS) {
       toastQueue.shift();
     }
@@ -13754,7 +13765,7 @@ function renderClickableArtists(container, rawArtist, hintTrack = null) {
       seen.add(k);
       tracks.push(t);
     });
-    const autoName = parts.map(p => p.name || 'Untitled').join(' + ');
+    const autoName = parts.map(playlistLabel).join(' + ');
     const merged = {
       id: Array.isArray(target.mergedFrom) ? target.id : 'pl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
       // Keep a name the user typed; otherwise the merged name lists every part.
@@ -13773,7 +13784,7 @@ function renderClickableArtists(container, rawArtist, hintTrack = null) {
     if (typeof renderSpotifyHome === "function") renderSpotifyHome();
     if ([source.id, target.id].includes(state.currentPlaylistId)) openPlaylistDetail(merged.id);
     const dupes = (target.tracks || []).length + (source.tracks || []).length - tracks.length;
-    showToast(`Merged into "${merged.name}" · ${tracks.length} songs${dupes ? ` (${dupes} duplicate${dupes === 1 ? '' : 's'} skipped)` : ''}`, 'success');
+    showToast(`Merged into "${playlistLabel(merged)}" · ${tracks.length} songs${dupes ? ` (${dupes} duplicate${dupes === 1 ? '' : 's'} skipped)` : ''}`, 'success');
   }
 
   function unmergePlaylist(playlistId) {
@@ -13805,8 +13816,8 @@ function renderClickableArtists(container, rawArtist, hintTrack = null) {
     dlg.className = 'ob-stall ob-merge';
     dlg.setAttribute('role', 'alertdialog');
     dlg.setAttribute('aria-labelledby', 'ob-merge-title');
-    const into = Array.isArray(target.mergedFrom) ? `Add <strong>${escapeHtml(source.name || 'Untitled')}</strong> to the merged playlist <strong>${escapeHtml(target.name || 'Untitled')}</strong>?`
-      : `Merge <strong>${escapeHtml(source.name || 'Untitled')}</strong> and <strong>${escapeHtml(target.name || 'Untitled')}</strong> into one playlist?`;
+    const into = Array.isArray(target.mergedFrom) ? `Add <strong>${escapeHtml(playlistLabel(source))}</strong> to the merged playlist <strong>${escapeHtml(playlistLabel(target))}</strong>?`
+      : `Merge <strong>${escapeHtml(playlistLabel(source))}</strong> and <strong>${escapeHtml(playlistLabel(target))}</strong> into one playlist?`;
     dlg.innerHTML = `
       <div class="ob-stall-card">
         <h3 id="ob-merge-title">Merge playlists?</h3>
@@ -14020,7 +14031,7 @@ function renderClickableArtists(container, rawArtist, hintTrack = null) {
             if (state.currentView === 'playlist-detail' && state.currentPlaylistId === pl.id) {
               openPlaylistDetail(pl.id);
             }
-            showToast(`Added ${addedCount} tracks to "${pl.name}"`, 'success');
+            showToast(`Added ${addedCount} tracks to "${playlistLabel(pl)}"`, 'success');
             clearTrackSelection();
           } else if (track) {
             pl.tracks.unshift(stampAddedAt(track));
@@ -14029,7 +14040,7 @@ function renderClickableArtists(container, rawArtist, hintTrack = null) {
             if (state.currentView === 'playlist-detail' && state.currentPlaylistId === pl.id) {
               openPlaylistDetail(pl.id);
             }
-            showToast(`Added to "${pl.name}"`, 'success');
+            showToast(`Added to "${playlistLabel(pl)}"`, 'success');
           }
           if (el.addToPlaylistModal) closeModal(el.addToPlaylistModal);
         });
@@ -15201,7 +15212,7 @@ function bindCoverHoldZoom(wrapEl) {
     const pl = state.playlists.find(p => p.id === playlistId);
     if (!pl || !deletePlaylistModal) return;
     pendingDeletePlaylistId = pl.id;
-    if (deletePlaylistMsg) deletePlaylistMsg.textContent = `Delete playlist "${pl.name}"? This action cannot be undone.`;
+    if (deletePlaylistMsg) deletePlaylistMsg.textContent = `Delete playlist "${playlistLabel(pl)}"? This action cannot be undone.`;
     openModal(deletePlaylistModal);
   }
 
@@ -19295,9 +19306,10 @@ function bindCoverHoldZoom(wrapEl) {
     { id: 'gatekeeper', title: 'Gatekeeper', at: 210, accent: '#3ee6c1', colors: ['#5ff0cc', '#0b6f63'] },
     { id: 'scrobbler', title: 'Scrobbler', at: 420, accent: '#8fb0ff', colors: ['#d6e3ff', '#3a55f0'] },
     { id: 'soul-leaker', title: 'Soul Leaker', at: 1440, accent: '#c084fc', colors: ['#f0dcff', '#8b2cf5'] },
-    { id: 'true-larper', title: 'True Larper', at: 3000, accent: '#f472b6', colors: ['#8b5cf6', '#ec4899'] }
+    { id: 'true-larper', title: 'True Larper', at: 3000, accent: '#f472b6', colors: ['#8b5cf6', '#ec4899'] },
+    { id: 'hellwake', title: 'Hellwake', at: 9000, accent: '#ff7a66', colors: ['#ff6a55', '#5e0914'] }
   ];
-  // Ranks count down as you climb: Spawn (the start) is Rank 7, True Larper (the top) is Rank 1.
+  // Ranks count down as you climb: Spawn (the start) is Rank 8, Hellwake (the top) is Rank 1.
   const rankNo = (i) => OB_RANKS.length - i;
   // Listening stats live in IndexedDB as counters of real playback seconds: 'total', 'artist:<name>', 'song:<id>'.
   const STATS_DB = 'soulleak-stats';
@@ -19413,7 +19425,7 @@ function bindCoverHoldZoom(wrapEl) {
   const OB_SVG_PREFIX = `ob${Math.random().toString(36).slice(2, 7)}`;
   function rankEmblemSvg(index, locked) {
     const rank = OB_RANKS[index];
-    // rank-emblems.js draws the seven insignias; the older crest below is only a fallback.
+    // rank-emblems.js draws the insignias; the older crest below is only a fallback.
     if (window.SoulleakRankEmblems) return window.SoulleakRankEmblems.emblem(rank.id, locked);
     const id = `${OB_SVG_PREFIX}r${++obSvgSeq}`;
     const [light, dark] = locked ? ['#262430', '#111017'] : rank.colors;
@@ -19509,8 +19521,9 @@ function bindCoverHoldZoom(wrapEl) {
     if (!nameEl) return;
     const card = document.getElementById('ob-level');
     if (card) card.dataset.rank = cur.id;
-    // Reaching Rank 1 (True Larper) plays the Ascension ceremony, once per account (ascension.js).
-    if (window.SoulleakAscension) window.SoulleakAscension.check(i === OB_RANKS.length - 1);
+    // Reaching True Larper plays the Ascension ceremony (ascension.js) and reaching Hellwake its own (hellwake-rite.js), once per account.
+    if (window.SoulleakAscension) window.SoulleakAscension.check(cur.id === 'true-larper');
+    if (window.SoulleakHellwakeRite) window.SoulleakHellwakeRite.check(cur.id === 'hellwake');
     if (emblemEl && emblemEl.dataset.rank !== String(i)) {
       emblemEl.dataset.rank = String(i);
       emblemEl.innerHTML = rankEmblemSvg(i, false);
@@ -19535,6 +19548,8 @@ function bindCoverHoldZoom(wrapEl) {
     const view = document.getElementById('view-settings');
     return !!view && view.classList.contains('active') && !!document.querySelector('#view-settings .settings-section[data-cat="badges"]:not(.cat-hidden)');
   }
+
+  let hellwakeBox = null;
 
   // Settings > Badges: exact listening time, every rank and badge with what it takes and how far along you are.
   function renderBadgesPage() {
@@ -19600,6 +19615,12 @@ function bindCoverHoldZoom(wrapEl) {
       <div class="ob-bp-badges">${badges}</div>
       <div class="ob-bp-heading">Ranks</div>
       <div class="ob-bp-ranks">${ranks}</div>`;
+    if (cur.id === 'hellwake') {
+      // The page is redrawn every few seconds; the living badge moves into the new one instead of starting over.
+      if (!hellwakeBox) { hellwakeBox = document.createElement('div'); hellwakeBox.className = 'ob-bp-hero-emblem is-hellwake'; }
+      root.querySelector('.ob-bp-hero-emblem').replaceWith(hellwakeBox);
+      if (!hellwakeBox.firstChild) window.SoulleakHellwake.hero(hellwakeBox);
+    }
   }
 
   const obLevelBox = document.getElementById('ob-level');
@@ -19614,9 +19635,12 @@ function bindCoverHoldZoom(wrapEl) {
     });
   }
 
-  // Rank 1 Ascension ceremony (ascension.js): what it shows comes from the listening counters.
+  // Rank ceremonies (ascension.js, hellwake-rite.js): what they show comes from the listening counters.
   if (window.SoulleakAscension) {
-    window.SoulleakAscension.attach({
+    const ceremony = {
+      volume: () => (state.isMuted ? 0 : state.volume * state.volume),
+      playbackYear: () => { const y = String(new Date().getFullYear()); return window.SoulPlayback && window.SoulYear.years([...window.SoulPlayback.months().values()]).includes(y) ? y : ''; },
+      openPlayback: () => { switchView('playback', { sync: true }); document.querySelector('[data-sp-tab="year"]')?.click(); },
       stats: () => {
         let songs = 0;
         const artists = [];
@@ -19634,8 +19658,8 @@ function bindCoverHoldZoom(wrapEl) {
       },
       toast: (msg, type) => showToast(msg, type),
       // The trophy fanfare ducks the music: down to 25% in 250 ms, held 3.5 s, back up over 1.8 s.
-      duck: () => {
-        const DOWN = 0.25, IN = 0.25, HOLD = 3.5, OUT = 1.8;
+      duck: (HOLD = 3.5) => {
+        const DOWN = 0.25, IN = 0.25, OUT = 1.8;
         const g = audioEngine && audioEngine.ctx && audioEngine.masterGain ? audioEngine.masterGain.gain : null;
         if (g) {
           const now = audioEngine.ctx.currentTime;
@@ -19659,7 +19683,9 @@ function bindCoverHoldZoom(wrapEl) {
         };
         requestAnimationFrame(step);
       },
-    });
+    };
+    window.SoulleakAscension.attach(ceremony);
+    window.SoulleakHellwakeRite.attach(ceremony);
     document.getElementById('ob-badges-page')?.addEventListener('click', (e) => {
       if (e.target.closest('[data-asc-replay]')) window.SoulleakAscension.replay();
     });
@@ -20391,7 +20417,7 @@ function bindCoverHoldZoom(wrapEl) {
         const cur = state.currentTrack;
         if (!pl || !cur) return;
         if (!Array.isArray(pl.tracks)) pl.tracks = [];
-        if (pl.tracks.some((t) => isSameTrack(t, cur))) { showToast(`Already in "${pl.name}"`, 'info'); return; }
+        if (pl.tracks.some((t) => isSameTrack(t, cur))) { showToast(`Already in "${playlistLabel(pl)}"`, 'info'); return; }
         const copy = {};
         Object.keys(cur).forEach((k) => { if (!k.startsWith('_')) copy[k] = cur[k]; });
         pl.tracks.unshift(stampAddedAt(copy));
@@ -20401,7 +20427,7 @@ function bindCoverHoldZoom(wrapEl) {
         b.classList.add('is-in');
         const meta = b.querySelector('.sl-dock-pl-meta');
         if (meta) meta.textContent = String(pl.tracks.length);
-        showToast(`Added to "${pl.name}"`, 'success');
+        showToast(`Added to "${playlistLabel(pl)}"`, 'success');
         setTimeout(closeDockMenu, 650);
       });
     });

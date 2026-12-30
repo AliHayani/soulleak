@@ -1,4 +1,4 @@
-// Rank 1 "Ascension": the full-screen ceremony shown once, the moment a listener reaches True Larper (50 h).
+// "Ascension": the full-screen ceremony shown once, the moment a listener reaches True Larper (50 h).
 // app.js attaches an adapter (stats, emblem, name) and calls check() whenever the rank card refreshes.
 //  - Shown once per account: the flag lives in localStorage ('soulleak_true_larper_ceremony'), so .rfacc exports
 //    carry it like every other setting.
@@ -8,7 +8,7 @@
   'use strict';
 
   const KEY = 'soulleak_true_larper_ceremony';
-  const QUOTE = 'Congratulations on reaching the pinnacle. Keep larping — music is what feeds our Soul.';
+  const QUOTE = 'Congratulations on reaching 50 hours. Keep larping — music is what feeds our Soul.';
   let app = null;
   let open = null;
 
@@ -192,14 +192,14 @@
     const el = document.createElement('div');
     el.className = 'sl-asc';
     el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-label', 'Rank 1 reached: True Larper');
+    el.setAttribute('aria-label', 'Rank 2 reached: True Larper');
     el.innerHTML = `
       <div class="sl-asc-shake">
         <canvas class="sl-asc-fx"></canvas>
         <div class="sl-asc-beam"></div><div class="sl-asc-ring"></div><div class="sl-asc-ring r2"></div>
         <div class="sl-asc-card">
           <div class="sl-asc-crest"><div class="sl-asc-halo"></div>${app.emblem('true-larper')}</div>
-          <div class="sl-asc-pill">Apex tier reached <b>•</b> Rank 1 of 7</div>
+          <div class="sl-asc-pill">Rank reached <b>•</b> Rank 2 of 8</div>
           <h1 class="sl-asc-title">TRUE LARPER</h1>
           <blockquote class="sl-asc-quote">“${esc(QUOTE)}”</blockquote>
           <div class="sl-asc-stats">${statLine}</div>
@@ -274,7 +274,7 @@
       const font = (w, s) => `${w} ${s}px "SF Pro Display", Inter, "Segoe UI Variable Display", "Segoe UI", sans-serif`;
       const x = 730;
       // pill
-      g.font = font(700, 26); const pill = 'APEX TIER REACHED  •  RANK 1 OF 7'; const pw = g.measureText(pill).width + 56;
+      g.font = font(700, 26); const pill = 'RANK REACHED  •  RANK 2 OF 8'; const pw = g.measureText(pill).width + 56;
       g.fillStyle = 'rgba(139,92,246,0.18)'; g.strokeStyle = 'rgba(196,181,253,0.6)'; g.beginPath(); g.roundRect(x, 190, pw, 56, 28); g.fill(); g.stroke();
       g.fillStyle = '#e9d5ff'; g.fillText(pill, x + 28, 228);
       // title with the prismatic gradient
@@ -323,13 +323,13 @@
     play();
   }
 
-  // Ctrl+Shift+L: replay the ceremony any time (a preview before Rank 1, so the real one still plays later).
+  // Ctrl+Shift+L: replay the ceremony any time (a preview before True Larper, so the real one still plays later).
   // Capture phase on window, so no other key handler in the app can swallow it first.
   window.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.code === 'KeyL' || e.key === 'L' || e.key === 'l')) {
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (e.repeat || document.querySelector('.sl-asc')) return;
+      if (e.repeat || document.querySelector('.sl-asc, .vr')) return;
       const r = record();
       play({ preview: !(r && r.shown) });
     }

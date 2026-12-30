@@ -67,7 +67,7 @@
     if (document.body.classList.contains('mini')) return 'the full window';
     if (!settled) return 'startup to finish';
     if (window.SoulleakCloud && window.SoulleakCloud.busy()) return 'cloud sync';
-    if (document.querySelector('.modal-backdrop:not(.hidden), .sl-asc, .slc-backdrop')) return 'another dialog to close';
+    if (document.querySelector('.modal-backdrop:not(.hidden), .sl-asc, .vr, .slc-backdrop')) return 'another dialog to close';
     return '';
   }
 

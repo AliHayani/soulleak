@@ -69,7 +69,7 @@ It's built with **Electron** and **vanilla JavaScript** (no framework), runs wit
 - **Discord Rich Presence**: your status shows the song, the artist, any active effects (like "Slowed + reverb"), and the Soulleak logo.
 - **Interactive seek bar**: a violet scrubber with buffered progress, a glowing knob, a hover time preview, and arrow-key seeking.
 - **Floating glass queue**: a Spotify-style "Up Next" flyout on the playbar. Queue or unqueue songs from any row or right-click menu; queued songs play next, even in shuffle.
-- **7-tier listening ranks**: climb from **Spawn** to **True Larper** on real listening time, and unlock badges like **Hyperfixated** and **Terminally Online**.
+- **8-tier listening ranks**: climb from **Spawn** to **Hellwake** on real listening time, and unlock badges like **Hyperfixated** and **Terminally Online**.
 - **Gaming mini-player**: a borderless, always-on-top overlay with cover art, transport, repeat, a seek bar and volume. Toggle it with **Ctrl+Alt+I**; drag it and it snaps to the nearest corner.
 - **Immersive fullscreen**: big cover art, a live beat wave, and synced lyrics with your choice of font and color, plus a matching ambient glow.
 - **Soul Search**: type a mood ("late night drive", "studying", "ranked grind") and get the most-played community playlists for it from YouTube, SoundCloud, and Spotify.
@@ -110,8 +110,9 @@ Every second of real playback counts (paused or muted time doesn't). Stats are s
 | 5 | **Scrobbler** | 7 h |
 | 6 | **Soul Leaker** | 24 h |
 | 7 | **True Larper** | 50 h |
+| 8 | **Hellwake** | 150 h |
 
-Each rank has its own emblem that grows more ornate as you climb: wings at Scrobbler, a crown at Soul Leaker, and sparkles at True Larper.
+Each rank has its own emblem that grows more ornate as you climb: wings at Scrobbler, a crown at Soul Leaker, sparkles at True Larper, and a watching, burning eye at Hellwake.
 
 | Badge | How to unlock |
 |---|---|
