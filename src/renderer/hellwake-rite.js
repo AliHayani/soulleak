@@ -419,5 +419,11 @@
     return 'fire-unlock: playing (preview)';
   };
 
-  window.SoulleakHellwakeRite = { attach(adapter) { app = adapter; }, check };
+  // The button in Settings > Badges. A preview, so it never uses up the real one.
+  function replay() {
+    if (gaming()) { app.toast('Turn off Performance mode and the gaming mini-player to replay this', 'info'); return; }
+    if (!open) play(true);
+  }
+
+  window.SoulleakHellwakeRite = { attach(adapter) { app = adapter; }, check, replay };
 })();

@@ -23,3 +23,8 @@ test('the ceremony ships with its recorded sound', () => {
   const file = /fetch\('([^']+\.ogg)'\)/.exec(fs.readFileSync(path.join(__dirname, '../src/renderer/hellwake-rite.js'), 'utf8'))[1];
   assert.strictEqual(fs.readFileSync(path.join(__dirname, '../src/renderer', file)).toString('latin1', 0, 4), 'OggS');
 });
+
+test('both ceremonies can be replayed, and Esc there does not close Settings behind them', () => {
+  assert.match(app, /r\.id === 'true-larper' \|\| r\.id === 'hellwake'/);
+  assert.match(app, /'Escape'\) && document\.querySelector\('[^']*\.sl-asc, \.vr'\)\) return;/);
+});

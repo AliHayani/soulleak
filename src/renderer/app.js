@@ -19573,7 +19573,7 @@ function bindCoverHoldZoom(wrapEl) {
       const isCur = i === ri;
       let state = reached ? '<span class="ob-bp-state is-done">Reached</span>' : `<span class="ob-bp-state">${fmtListen(r.at * 60 - total)} to go</span>`;
       if (isCur) state = '<span class="ob-bp-state is-current">Current</span>';
-      if (reached && r.id === 'true-larper') state += '<button type="button" class="sl-asc-replay" data-asc-replay>Replay Ascension</button>';
+      if (reached && (r.id === 'true-larper' || r.id === 'hellwake')) state += `<button type="button" class="sl-asc-replay" data-asc-replay="${r.id}">Replay Ascension</button>`;
       return `<div class="ob-bp-rank${reached ? ' is-reached' : ''}${isCur ? ' is-current' : ''}" data-rank="${r.id}">
         ${rankEmblemSvg(i, !reached)}
         <div class="ob-bp-rank-text"><span class="ob-bp-rank-tier" style="--accent:${r.accent}">Rank ${rankNo(i)}</span><span class="ob-bp-rank-title">${escapeHtml(r.title)}</span><span class="ob-bp-rank-need">${r.at ? `Needs ${fmtHours(r.at * 60)}` : 'Starting rank'}</span></div>
@@ -19687,7 +19687,8 @@ function bindCoverHoldZoom(wrapEl) {
     window.SoulleakAscension.attach(ceremony);
     window.SoulleakHellwakeRite.attach(ceremony);
     document.getElementById('ob-badges-page')?.addEventListener('click', (e) => {
-      if (e.target.closest('[data-asc-replay]')) window.SoulleakAscension.replay();
+      const b = e.target.closest('[data-asc-replay]');
+      if (b) (b.dataset.ascReplay === 'hellwake' ? window.SoulleakHellwakeRite : window.SoulleakAscension).replay();
     });
   }
 
@@ -21813,8 +21814,8 @@ function bindCoverHoldZoom(wrapEl) {
   window.addEventListener('keydown', (e) => {
     const inInput = isTextInput(e.target);
 
-    // The avatar crop window (avatar-crop.js) handles its own Escape; Settings behind it stays open.
-    if ((e.code === 'Escape' || e.key === 'Escape') && document.querySelector('.slc-backdrop')) return;
+    // The avatar crop window and the rank ceremonies handle their own Escape; Settings behind them stays open.
+    if ((e.code === 'Escape' || e.key === 'Escape') && document.querySelector('.slc-backdrop, .sl-asc, .vr')) return;
 
     if (e.code === 'Escape' || e.key === 'Escape') {
       if (el.viewSettings && el.viewSettings.classList.contains('active')) {
