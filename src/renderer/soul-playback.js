@@ -5,7 +5,7 @@
 // Data lives in IndexedDB ('soulleak-playback', store 'months'), one record per month keyed 'YYYY-MM':
 //   { month, totalSeconds, tracks: { [id]: { id, title, artist, artwork, sourceUrl, platform, playCount,
 //     secondsListened, track } }, artists: { [name]: { name, artwork, playCount, secondsListened } } }
-// One record per month keeps a yearly recap a simple sum over twelve records.
+// One record per month: the year view (soul-year.js) adds the twelve up when it's shown and saves nothing.
 //
 // The page is rendered into #slpb-root when the Soul Playback view opens. app.js hands this module an adapter via
 // attach() for everything it needs from the app (playing, playlists, artist pages, history for the backfill).
@@ -28,6 +28,7 @@
   let session = null;
   let ticks = 0;
   let viewMonth = null;
+  let viewYear = ''; // set: the page shows this year instead of a month
   let menuOpen = false;
 
   // ---------- helpers ----------
@@ -45,16 +46,6 @@
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  }
-
-  // "2 h 05 min", "34 min", "45 s"
-  function fmtTime(sec) {
-    const s = Math.max(0, Math.round(sec));
-    const h = Math.floor(s / 3600);
-    const m = Math.floor((s % 3600) / 60);
-    if (h) return `${h} h ${String(m).padStart(2, '0')} min`;
-    if (m) return `${m} min`;
-    return `${s} s`;
   }
 
   function fmtPlays(n) { return `${n} ${n === 1 ? 'play' : 'plays'}`; }
@@ -203,7 +194,7 @@
     ticks += 1;
     if (ticks % FLUSH_EVERY_S === 0) {
       flush();
-      if (isOpen() && viewMonth === month && !menuOpen) render();
+      if (isOpen() && (viewYear ? month.startsWith(viewYear) : viewMonth === month) && !menuOpen) render();
       if (homeVisible()) renderHero();
     }
   }
@@ -265,21 +256,19 @@
 
   // ---------- ranking ----------
 
-  function byPlays(a, b) {
-    return (b.playCount - a.playCount) || (b.secondsListened - a.secondsListened);
-  }
+  const { byTime, hm } = window.SoulYear;
 
   function topTracks(b, n = TOP_N) {
-    return Object.values(b.tracks).filter((t) => t.playCount > 0).sort(byPlays).slice(0, n);
+    return Object.values(b.tracks).filter((t) => t.playCount > 0).sort(byTime).slice(0, n);
   }
 
   function topArtists(b, n = TOP_N) {
-    const list = Object.values(b.artists).filter((a) => a.playCount > 0).sort(byPlays).slice(0, n);
+    const list = Object.values(b.artists).filter((a) => a.playCount > 0).sort(byTime).slice(0, n);
     return list.map((a) => {
       const avatar = app && app.artistAvatar ? app.artistAvatar(a.name) : '';
       if (avatar) return Object.assign({}, a, { artwork: avatar });
-      // No artist photo cached: use the cover of their most played song this month.
-      const best = Object.values(b.tracks).filter((t) => t.playCount > 0 && app && app.sameArtist(t.artist, a.name)).sort(byPlays)[0];
+      // No artist photo cached: use the cover of the song of theirs you listened to longest.
+      const best = Object.values(b.tracks).filter((t) => t.playCount > 0 && app && app.sameArtist(t.artist, a.name)).sort(byTime)[0];
       return Object.assign({}, a, { artwork: (best && best.artwork) || a.artwork });
     });
   }
@@ -317,13 +306,6 @@
     });
   }
 
-  // Twelve monthly records summed: the base for a yearly recap later.
-  function yearBucket(year) {
-    const out = emptyBucket(String(year));
-    months.forEach((b, m) => { if (m.startsWith(`${year}-`)) mergeBucket(out, JSON.parse(JSON.stringify(b))); });
-    return out;
-  }
-
   // ---------- UI ----------
 
   function root() { return document.getElementById('slpb-root'); }
@@ -336,16 +318,151 @@
   const ICON_SAVE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
   const ICON_CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 
-  function art(url, cls, round) {
+  const ICON_SHARE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></svg>';
+
+  // name: its first letter shows when there is no cover, or the cover doesn't load.
+  function art(url, cls, round, name) {
     const safe = typeof url === 'string' && /^(https?:|file:|data:image\/)/i.test(url) ? url : '';
-    return `<span class="${cls}${round ? ' is-round' : ''}">${safe ? `<img src="${esc(safe)}" alt="" loading="lazy" draggable="false" onerror="this.remove()">` : ''}</span>`;
+    const letter = ([...String(name || '').trim()][0] || '').toUpperCase();
+    return `<span class="${cls}${round ? ' is-round' : ''}"${letter ? ` data-letter="${esc(letter)}"` : ''}>${safe ? `<img src="${esc(safe)}" alt="" loading="lazy" draggable="false" onerror="this.remove()">` : ''}</span>`;
   }
 
   function plural(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
 
+  // Redrawing replaces the buttons, so the one that had keyboard focus gets it back.
+  function paint(html, shown) {
+    const r = root();
+    const on = r.contains(document.activeElement) && [...document.activeElement.attributes].find((a) => a.name.startsWith('data-sp'));
+    r.innerHTML = html;
+    r._sp = shown;
+    if (on) focusOn(`[${on.name}="${on.value}"]`);
+  }
+  function focusOn(sel) { const n = root().querySelector(sel); if (n) n.focus({ preventScroll: true }); }
+
+  function tabs() {
+    const tab = (id, label, on) => `<button type="button" role="tab" id="slpb-tab-${id}" data-sp-tab="${id}" aria-selected="${on}" aria-controls="slpb-panel" tabindex="${on ? 0 : -1}">${label}</button>`;
+    return `<div class="slpb-tabs" role="tablist" aria-label="Period">${tab('month', 'Month', !viewYear)}${tab('year', 'Year', !!viewYear)}</div>`;
+  }
+
+  function songRows(tracks, stat) {
+    return tracks.map((t, i) => `<li>
+        <button type="button" class="slpb-row" data-sp-track="${i}">
+          <span class="slpb-rank">${i + 1}</span>
+          <span class="slpb-row-art">${art(t.artwork, 'slpb-row-img', false, t.title)}<span class="slpb-row-play">${ICON_PLAY}</span></span>
+          <span class="slpb-row-text"><span class="slpb-row-title">${esc(t.title)}</span><span class="slpb-row-sub">${esc(t.artist)}</span></span>
+          ${stat(t)}
+        </button></li>`).join('');
+  }
+
+  function artistRows(artists, stat) {
+    return artists.map((a, i) => `<li>
+        <button type="button" class="slpb-row" data-sp-artist="${i}">
+          <span class="slpb-rank">${i + 1}</span>
+          <span class="slpb-row-art">${art(a.artwork, 'slpb-row-img', true, a.name)}</span>
+          <span class="slpb-row-text"><span class="slpb-row-title">${esc(a.name)}</span></span>
+          ${stat(a)}
+        </button></li>`).join('');
+  }
+
+  function lists(songs, artists) {
+    return `<section class="slpb-lists">
+        <div class="slpb-col">
+          <h2 class="slpb-h2">Top songs</h2>
+          <ol class="slpb-list">${songs}</ol>
+        </div>
+        <div class="slpb-col">
+          <h2 class="slpb-h2">Top artists</h2>
+          <ol class="slpb-list">${artists}</ol>
+        </div>
+      </section>`;
+  }
+
+  function renderYear() {
+    const Y = window.SoulYear;
+    const rows = [...months.values()];
+    const y = Y.rollup(rows, viewYear);
+    const tracks = topTracks(y);
+    const artists = topArtists(y);
+    const all = Y.years(rows);
+    const title = `Soul Playback <span class="slpb-year">${esc(viewYear)}</span>`;
+    const head = all.length > 1
+      ? `<div class="slpb-month${menuOpen ? ' open' : ''}">
+          <h1 class="slpb-title"><button type="button" class="slpb-month-btn" data-sp="month" aria-haspopup="listbox" aria-expanded="${menuOpen}" title="Pick a year">${title}${ICON_CHEV}</button></h1>
+          <ul class="slpb-month-menu" role="listbox">${all.map((n) => `<li role="option" aria-selected="${n === viewYear}"><button type="button" data-sp-year="${n}" class="${n === viewYear ? 'is-on' : ''}">${n}</button></li>`).join('')}</ul>
+        </div>`
+      : `<h1 class="slpb-title slpb-month-btn">${title}</h1>`;
+
+    if (!y.totalSeconds) {
+      paint(`<div class="slpb is-year">${tabs()}<div id="slpb-panel" role="tabpanel" aria-labelledby="slpb-tab-year">
+          <header class="slpb-head">${head}<p class="slpb-lede">No listening data for ${esc(viewYear)} yet</p></header></div></div>`, { tracks: [], artists: [], label: viewYear });
+      return;
+    }
+
+    const top = Y.peak(y);
+    const songCount = Object.values(y.tracks).filter((t) => t.playCount > 0).length;
+    const artistCount = Object.values(y.artists).filter((a) => a.playCount > 0).length;
+    const facts = [['Peak month', `${Y.monthName(top)}, ${hm(y.monthSeconds[top])}`], ['Songs', songCount.toLocaleString('en-US')], ['Artists', artistCount.toLocaleString('en-US')]];
+    if (tracks[0]) facts.push(['Longest on one song', hm(tracks[0].secondsListened)]);
+
+    const bars = y.monthSeconds.map((s, i) => {
+      const name = Y.monthName(i);
+      const col = `<span class="slpb-bar-track"><i style="height:${s ? Math.max(4, (s / y.monthSeconds[top]) * 100).toFixed(1) : 0}%"></i></span><span class="slpb-bar-name">${name.slice(0, 3)}</span>`;
+      if (!s) return `<li class="slpb-bar is-empty"><span role="img" aria-label="${name}: not tracked">${col}</span></li>`;
+      const key = `${viewYear}-${String(i + 1).padStart(2, '0')}`;
+      return `<li class="slpb-bar${i === top ? ' is-peak' : ''}"><button type="button" data-sp-month="${key}" aria-label="${name}: ${hm(s)}${i === top ? ', peak month' : ''}. Open this month">${col}<span class="slpb-tip" aria-hidden="true">${name} <b>${hm(s)}</b></span></button></li>`;
+    }).join('');
+
+    const stat = (x) => `<span class="slpb-row-stat">${hm(x.secondsListened)}</span>`;
+    paint(`<div class="slpb is-year">${tabs()}<div id="slpb-panel" role="tabpanel" aria-labelledby="slpb-tab-year">
+        <header class="slpb-head">
+          ${head}
+          <p class="slpb-total"><strong>${Y.hours(y.totalSeconds)}</strong> <span>listened</span></p>
+          <p class="slpb-lede">${esc(Y.span(y))}</p>
+          <dl class="slpb-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+          ${tracks.length ? `<div class="slpb-actions">
+            <button type="button" class="slpb-btn primary" data-sp="play">${ICON_PLAY}<span>Play your top ${tracks.length}</span></button>
+            <button type="button" class="slpb-btn ghost" data-sp="share">${ICON_SHARE}<span>Save share card</span></button>
+            <button type="button" class="slpb-btn ghost" data-sp="save">${ICON_SAVE}<span>Save as playlist</span></button>
+          </div>` : ''}
+        </header>
+        ${tracks.length ? lists(songRows(tracks, stat), artistRows(artists, stat)) : '<p class="slpb-lede">A song joins the list once you\'ve listened to it for 30 seconds in one go.</p>'}
+        <section class="slpb-months"><h2 class="slpb-h2">Month by month</h2><ol class="slpb-bars">${bars}</ol></section>
+        ${y.seeded ? '<p class="slpb-note">Some of this time was rebuilt from your history before Soul Playback started counting. It\'s an estimate, and part of it may belong to earlier months.</p>' : ''}
+      </div></div>`, { tracks, artists, label: viewYear, year: y });
+  }
+
+  async function saveCard(btn) {
+    const st = root()._sp;
+    if (!st || !st.year || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const blob = await window.SoulYear.card(st.year, st.tracks, st.artists);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `soul-playback-${st.year.year}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      app.toast('Your share card is ready', 'success');
+    } catch (e) {
+      console.warn('[Soul Playback] share card failed', e);
+      app.toast("Couldn't make the share card. Please try again", 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function showYear() {
+    const now = String(new Date().getFullYear());
+    const all = window.SoulYear.years([...months.values()]);
+    viewYear = all.includes(now) ? now : (all[0] || now);
+  }
+
   function render() {
     const r = root();
     if (!r || !app) return;
+    if (viewYear) { renderYear(); return; }
     const current = monthKey(new Date());
     if (!viewMonth) viewMonth = current;
     const b = months.get(viewMonth) || emptyBucket(viewMonth);
@@ -367,7 +484,7 @@
         <ul class="slpb-month-menu" role="listbox">${list.map((m) => `<li role="option" aria-selected="${m === viewMonth}"><button type="button" data-sp-month="${m}" class="${m === viewMonth ? 'is-on' : ''}">${esc(monthLabel(m))}</button></li>`).join('')}</ul>
       </div>`;
 
-    const time = `<strong>${esc(fmtTime(b.totalSeconds))}</strong>`;
+    const time = `<strong>${esc(hm(b.totalSeconds))}</strong>`;
     const spread = `${plural(allPlays, 'play', 'plays')}, ${plural(songCount, 'song', 'songs')} and ${plural(artistCount, 'artist', 'artists')}`;
     const lede = empty
       ? (isCurrent ? "Nothing's counted yet this month. A song counts once you've listened to it for 30 seconds." : `Nothing was counted in ${esc(monthName)}.`)
@@ -382,54 +499,29 @@
     const a1 = artists[0];
     const feature = empty ? '' : `<section class="slpb-feature">
         <button type="button" class="slpb-feat" data-sp-track="0" title="Play ${esc(t1.title)}">
-          <span class="slpb-feat-art">${art(t1.artwork, 'slpb-feat-img')}<span class="slpb-feat-play">${ICON_PLAY}</span></span>
+          <span class="slpb-feat-art">${art(t1.artwork, 'slpb-feat-img', false, t1.title)}<span class="slpb-feat-play">${ICON_PLAY}</span></span>
           <span class="slpb-feat-text">
             <span class="slpb-feat-kind">Song of the month</span>
             <span class="slpb-feat-name">${esc(t1.title)}</span>
             <span class="slpb-feat-sub">${esc(t1.artist)}</span>
-            <span class="slpb-feat-stat">${fmtPlays(t1.playCount)} · ${fmtTime(t1.secondsListened)}</span>
+            <span class="slpb-feat-stat">${hm(t1.secondsListened)} · ${fmtPlays(t1.playCount)}</span>
           </span>
         </button>
         ${a1 ? `<button type="button" class="slpb-feat is-artist" data-sp-artist="0" title="Open ${esc(a1.name)}">
-          <span class="slpb-feat-art">${art(a1.artwork, 'slpb-feat-img', true)}</span>
+          <span class="slpb-feat-art">${art(a1.artwork, 'slpb-feat-img', true, a1.name)}</span>
           <span class="slpb-feat-text">
             <span class="slpb-feat-kind">Artist of the month</span>
             <span class="slpb-feat-name">${esc(a1.name)}</span>
-            <span class="slpb-feat-stat">${fmtPlays(a1.playCount)} · ${fmtTime(a1.secondsListened)}</span>
+            <span class="slpb-feat-stat">${hm(a1.secondsListened)} · ${fmtPlays(a1.playCount)}</span>
           </span>
         </button>` : ''}
       </section>`;
 
-    const songRows = tracks.map((t, i) => `<li>
-        <button type="button" class="slpb-row" data-sp-track="${i}">
-          <span class="slpb-rank">${i + 1}</span>
-          <span class="slpb-row-art">${art(t.artwork, 'slpb-row-img')}<span class="slpb-row-play">${ICON_PLAY}</span></span>
-          <span class="slpb-row-text"><span class="slpb-row-title">${esc(t.title)}</span><span class="slpb-row-sub">${esc(t.artist)}</span></span>
-          <span class="slpb-row-stat">${fmtPlays(t.playCount)}<span>${fmtTime(t.secondsListened)}</span></span>
-        </button></li>`).join('');
+    const stat = (x) => `<span class="slpb-row-stat">${hm(x.secondsListened)}<span>${fmtPlays(x.playCount)}</span></span>`;
 
-    const artistRows = artists.map((a, i) => `<li>
-        <button type="button" class="slpb-row" data-sp-artist="${i}">
-          <span class="slpb-rank">${i + 1}</span>
-          <span class="slpb-row-art">${art(a.artwork, 'slpb-row-img', true)}</span>
-          <span class="slpb-row-text"><span class="slpb-row-title">${esc(a.name)}</span></span>
-          <span class="slpb-row-stat">${fmtPlays(a.playCount)}<span>${fmtTime(a.secondsListened)}</span></span>
-        </button></li>`).join('');
+    const note = b.seeded ? '<p class="slpb-note">Some of these plays come from your history before Soul Playback started counting, so their play counts are estimates, and part of their time may belong to earlier months.</p>' : '';
 
-    const lists = empty ? '' : `<section class="slpb-lists">
-        <div class="slpb-col">
-          <h2 class="slpb-h2">Top songs</h2>
-          <ol class="slpb-list">${songRows}</ol>
-        </div>
-        <div class="slpb-col">
-          <h2 class="slpb-h2">Top artists</h2>
-          <ol class="slpb-list">${artistRows}</ol>
-        </div>
-      </section>`;
-
-    const note = b.seeded ? '<p class="slpb-note">Some of these plays come from your history before Soul Playback started counting, so their play counts are estimates.</p>' : '';
-
-    r.innerHTML = `<div class="slpb">
+    paint(`<div class="slpb">${tabs()}<div id="slpb-panel" role="tabpanel" aria-labelledby="slpb-tab-month">
         <header class="slpb-head">
           <p class="slpb-eyebrow">Soul Playback</p>
           ${monthMenu}
@@ -437,10 +529,9 @@
           ${actions}
         </header>
         ${feature}
-        ${lists}
+        ${empty ? '' : lists(songRows(tracks, stat), artistRows(artists, stat))}
         ${note}
-      </div>`;
-    r._sp = { tracks, artists, month: viewMonth };
+      </div></div>`, { tracks, artists, label: monthLabel(viewMonth) });
   }
 
   function playFrom(index) {
@@ -454,7 +545,7 @@
     const st = root() && root()._sp;
     if (!st || !st.tracks.length) return;
     const list = st.tracks.map((t) => Object.assign({}, t.track && t.track.id ? t.track : { id: t.id, title: t.title, artist: t.artist, platform: t.platform, url: t.sourceUrl, thumbnail: t.artwork }));
-    const name = `Soul Playback · ${monthLabel(st.month)}`;
+    const name = `Soul Playback · ${st.label}`;
     const cover = st.tracks[0] && /^https:/i.test(st.tracks[0].artwork || '') ? st.tracks[0].artwork : '';
     const res = app.savePlaylist(name, list, cover);
     if (res === 'updated') app.toast(`Updated "${name}"`, 'success');
@@ -466,16 +557,23 @@
     const monthBtn = e.target.closest('[data-sp-month]');
     if (monthBtn) {
       viewMonth = monthBtn.dataset.spMonth;
+      viewYear = '';
       menuOpen = false;
       render();
+      focusOn('[data-sp="month"]');
       return;
     }
+    const yearBtn = e.target.closest('[data-sp-year]');
+    if (yearBtn) { viewYear = yearBtn.dataset.spYear; menuOpen = false; render(); focusOn('[data-sp="month"]'); return; }
+    const tab = e.target.closest('[data-sp-tab]');
+    if (tab) { showTab(tab.dataset.spTab); return; }
     const act = e.target.closest('[data-sp]');
     if (act) {
       const a = act.dataset.sp;
       if (a === 'month') { menuOpen = !menuOpen; render(); return; }
       if (a === 'play') { playFrom(0); return; }
       if (a === 'save') { saveAsPlaylist(); return; }
+      if (a === 'share') { saveCard(act); return; }
     }
     if (menuOpen && !e.target.closest('.slpb-month')) { menuOpen = false; render(); return; }
     const tr = e.target.closest('[data-sp-track]');
@@ -487,7 +585,22 @@
     }
   }
 
+  function showTab(id) {
+    menuOpen = false;
+    if (id === 'year') showYear(); else viewYear = '';
+    render();
+    focusOn(`[data-sp-tab="${id}"]`);
+  }
+
+  function onTabKey(e) {
+    if (!e.target.closest('[data-sp-tab]') || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    showTab(e.key === 'Home' ? 'month' : e.key === 'End' ? 'year' : (viewYear ? 'month' : 'year'));
+  }
+
   function open() {
+    viewYear = '';
     viewMonth = monthKey(new Date());
     menuOpen = false;
     render();
@@ -500,6 +613,7 @@
       if (r && !r._spWired) {
         r._spWired = true;
         r.addEventListener('click', onClick);
+        r.addEventListener('keydown', onTabKey);
         document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menuOpen) { menuOpen = false; render(); } });
       }
       const hero = heroRoot();
@@ -607,7 +721,7 @@
             </span>
           </button>
           <button type="button" class="sl-hero-month" data-sl-hero="playback" title="Open Soul Playback">
-            <span class="sl-hero-big">${esc(fmtTime(secs))}</span>
+            <span class="sl-hero-big">${esc(hm(secs))}</span>
             <span class="sl-hero-rank-sub">listened in ${esc(monthLabel(monthKey(new Date()), false))}</span>
           </button>
         </div>
@@ -639,9 +753,7 @@
     render,
     renderHero,
     heavyRotation,
-    // For a yearly recap later: monthly records and a sum over a year.
     months: () => new Map(months),
-    year: yearBucket,
     // Soulleak Cloud (cloud-sync.js): all month records as plain data, and taking in another PC's months. A month
     // keeps whichever side listened more (the same listening is never counted twice).
     exportMonths: () => Array.from(months.values()).map((b) => JSON.parse(JSON.stringify(b))),

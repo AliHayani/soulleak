@@ -1654,6 +1654,8 @@ function runGUI() {
         createWindow();
         // Gaming mini-player: hidden until Ctrl+Alt+I (or the playbar button) shows it.
         createOverlay(() => mainWindow);
+        // Quick Search: Ctrl+K from any app (Settings can turn it off or change the keys).
+        require('./quick-search').createQuickSearch(() => mainWindow);
         const GLOBAL_SHORTCUTS = {
           'CommandOrControl+Shift+Space': 'play-pause',
           'CommandOrControl+Alt+Shift+Right': 'next',

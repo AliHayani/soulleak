@@ -9318,7 +9318,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     initAudioContext();
     renderPresets();
     if (activeTweenRaf) { cancelAnimationFrame(activeTweenRaf); activeTweenRaf = null; }
-    if (localStorage.getItem('riff_smooth_presets') === 'false') {
+    // A minimised or hidden window draws no frames, so the tween would never get there: switch at once.
+    if (document.hidden || localStorage.getItem('riff_smooth_presets') === 'false') {
       state.audioSettings = { ...normalized.settings, bassEnhance: Number(state.audioSettings?.bassEnhance) || 0 };
       syncSettingsSlidersToState();
       applyAudioSettings();
@@ -18877,6 +18878,105 @@ function bindCoverHoldZoom(wrapEl) {
     });
   }
 
+  // Quick Search (main/quick-search.js): its window only shows things. Searching, presets and playing happen here,
+  // the same way as a click in the app.
+  if (window.electronAPI && window.electronAPI.onQuickSearch) {
+    const plain = (x) => JSON.parse(JSON.stringify(x));
+    const services = { youtube: 'YouTube', ytmusic: 'YouTube Music', soundcloud: 'SoundCloud' };
+    let searching = null;
+
+    const searchVault = async (query) => {
+      if (!(state.offlineVault || []).length) await refreshOfflineIds();
+      const words = query.toLowerCase().split(/\s+/);
+      return (state.offlineVault || []).filter((t) => { const s = `${t.title || ''} ${t.artist || ''}`.toLowerCase(); return words.every((w) => s.includes(w)); }).slice(0, 20);
+    };
+    const searchOnline = async (query, platform, signal) => {
+      if (!navigator.onLine) return { problem: 'offline' };
+      const res = await fetch(`http://127.0.0.1:${state.serverPort}/api/search?q=${encodeURIComponent(query)}&platform=${platform}&limit=12&offset=0`, { signal });
+      if (res.status === 504) return { problem: 'unreachable' };
+      const data = await res.json();
+      if (!data.success || !data.tracks) return { problem: 'failed' };
+      return { tracks: rankSearchTracks(query, data.tracks) };
+    };
+
+    const answerOpen = () => {
+      const shown = Object.keys(services).filter((id) => id !== 'youtube' || localStorage.getItem('riff_show_yt_platform') === '1');
+      const active = getAllPresets().some((p) => p.id === state.activePresetId) ? state.activePresetId : '';
+      window.electronAPI.quickSearchAnswer({
+        type: 'open',
+        engines: [...shown.map((id) => ({ id, name: services[id] })), { id: 'vault', name: 'Offline Vault' }],
+        engine: state.platform,
+        presets: getAllPresets().map((p) => ({ id: p.id, name: p.id === 'p_default' ? 'Original' : (p.name || 'Preset') })),
+        activePreset: active,
+        sound: currentEffectsLabel()
+      });
+    };
+
+    window.electronAPI.onQuickSearch(async (msg) => {
+      if (msg.type === 'focus-search') {
+        // The same key press the app already knows, so open dialogs and the like behave as always.
+        (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyK', key: 'k', ctrlKey: true, bubbles: true, cancelable: true }));
+      } else if (msg.type === 'open') {
+        answerOpen();
+      } else if (msg.type === 'cancel') {
+        if (searching) searching.abort();
+      } else if (msg.type === 'search') {
+        if (searching) searching.abort();
+        const mine = searching = new AbortController();
+        const query = String(msg.query || '').trim();
+        let found;
+        try {
+          found = msg.engine === 'vault' ? { tracks: await searchVault(query) }
+            : services[msg.engine] ? await searchOnline(query, msg.engine, mine.signal) : { problem: 'failed' };
+        } catch (_) {
+          found = { problem: navigator.onLine ? 'failed' : 'offline' };
+        }
+        if (mine.signal.aborted) return;
+        window.electronAPI.quickSearchAnswer({
+          type: 'search',
+          id: msg.id,
+          problem: found.problem || '',
+          songs: (found.tracks || []).map((t) => ({ track: plain({ ...t, platform: t.platform || msg.engine }), art: getTrackThumbUrl(t) || '', offline: offlineIds.has(String(t.id)) || msg.engine === 'vault' }))
+        });
+      } else if (msg.type === 'play') {
+        const tracks = Array.isArray(msg.tracks) ? msg.tracks : [];
+        const track = tracks[msg.index];
+        if (!track) return;
+        const preset = msg.preset && getAllPresets().find((p) => p.id === msg.preset);
+        if (preset) { applyPreset(preset); updateFxTags(); }
+        if (msg.engine === 'vault') { playTrack(track, tracks, msg.index, 'offline-vault'); return; }
+        recordSearchTrack(track);
+        if (autoplayEnabled()) playSongRadio(track);
+        else playTrack(track, tracks, msg.index, 'search');
+      }
+    });
+    answerOpen(); // a bar opened while this page was still loading asked too early
+
+    const sw = document.getElementById('btn-quick-search');
+    const keyBtn = document.getElementById('btn-quick-search-key');
+    const note = document.getElementById('quick-search-note');
+    if (sw && keyBtn && note) {
+      const show = (s) => {
+        sw.classList.toggle('active', s.on);
+        sw.setAttribute('aria-pressed', String(s.on));
+        keyBtn.textContent = s.label;
+        note.textContent = s.error === 'reserved' ? 'That one is needed for copy, paste, undo or save. Try another.'
+          : s.error === 'taken' ? `Another app, or Soulleak itself, already uses that. Still set to ${s.label}.`
+            : s.on && !s.active ? `${s.label} isn't working: another app already uses it. Pick another shortcut.` : '';
+      };
+      const refresh = () => window.electronAPI.quickSearchGet().then(show);
+      sw.addEventListener('click', async () => show(await window.electronAPI.quickSearchSet(!sw.classList.contains('active'))));
+      keyBtn.addEventListener('click', async () => {
+        keyBtn.textContent = 'Press keys';
+        note.textContent = 'Use Ctrl, Alt or an F key. If nothing happens, another app already uses it. Esc cancels.';
+        show(await window.electronAPI.quickSearchRebind());
+      });
+      // Clicked somewhere else: stop waiting, or it would keep swallowing every key typed in the app.
+      keyBtn.addEventListener('blur', () => window.electronAPI.quickSearchRebind(true));
+      refresh();
+    }
+  }
+
   // Keep the gaming mini-player in step with playback (cheap: only sends when something changed).
   if (window.electronAPI && window.electronAPI.overlayState) {
     let lastOverlayState = '';
@@ -26209,7 +26309,11 @@ function bindCoverHoldZoom(wrapEl) {
 
         const applyEffects = Boolean(document.getElementById('download-apply-effects')?.checked);
         let finalBuffer = bufferToProcess;
+        let saveTitle = t.title || 'untitled';
         if (applyEffects) {
+          // Named after its effects: under the plain name it would replace the normal file and play as the original.
+          const effects = currentEffectsLabel();
+          if (effects) saveTitle += ` (${effects})`;
           const currentSettings = {
             ...state.audioSettings,
             volume: 1.0,
@@ -26227,7 +26331,7 @@ function bindCoverHoldZoom(wrapEl) {
 
         const customDir = state.downloadDir || localStorage.getItem('riff_download_dir') || '';
         const thumbUrl = getTrackThumbUrl(t) || t.thumbnail || t.cover || '';
-        const encodeUrl = `http://127.0.0.1:${state.serverPort}/api/encode?title=${encodeURIComponent(t.title || 'untitled')}&artist=${encodeURIComponent(t.artist || 'unknown artist')}&format=${selectedFormat}&quality=${selectedQuality}&thumbnail=${encodeURIComponent(thumbUrl)}&customDir=${encodeURIComponent(customDir)}`;
+        const encodeUrl = `http://127.0.0.1:${state.serverPort}/api/encode?title=${encodeURIComponent(saveTitle)}&artist=${encodeURIComponent(t.artist || 'unknown artist')}&format=${selectedFormat}&quality=${selectedQuality}&thumbnail=${encodeURIComponent(thumbUrl)}&customDir=${encodeURIComponent(customDir)}`;
         const resEncode = await fetch(encodeUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'audio/wav' },

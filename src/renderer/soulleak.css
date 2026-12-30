@@ -2973,8 +2973,8 @@ body.sidebar-expanded .sidebar-nav #nav-playback.active .nav-indicator { color: 
 }
 .slpb-btn svg { width: 15px; height: 15px; }
 .slpb-btn:active { transform: scale(0.98); }
-.slpb-btn.primary { background: var(--ob-violet, var(--md-sys-color-primary)); color: #fff; padding-left: 16px; }
-.slpb-btn.primary:hover { background: #9b6dff; }
+.slpb-btn.primary { background: color-mix(in srgb, var(--ob-violet, var(--md-sys-color-primary)) 90%, #000); color: #fff; padding-left: 16px; }
+.slpb-btn.primary:hover { background: color-mix(in srgb, var(--ob-violet, var(--md-sys-color-primary)) 78%, #000); }
 .slpb-btn.ghost { color: var(--md-sys-color-on-surface-variant); }
 .slpb-btn.ghost:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
 
@@ -3087,7 +3087,7 @@ body.sidebar-expanded .sidebar-nav #nav-playback.active .nav-indicator { color: 
   font-weight: 700;
   letter-spacing: -0.03em;
   text-align: right;
-  color: rgba(255, 255, 255, 0.3);
+  color: var(--md-sys-color-on-surface-variant);
   font-variant-numeric: tabular-nums;
 }
 .slpb-list li:nth-child(-n + 3) .slpb-rank { color: var(--md-sys-color-on-surface); }
@@ -3113,11 +3113,52 @@ body.sidebar-expanded .sidebar-nav #nav-playback.active .nav-indicator { color: 
 .slpb-row-stat { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 13px; color: var(--md-sys-color-on-surface); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .slpb-row-stat span { font-size: 12px; color: var(--md-sys-color-on-surface-variant); }
 
-.slpb-note { margin: 30px 4px 0; font-size: 12px; line-height: 1.5; color: var(--md-sys-color-on-surface-variant); opacity: 0.7; }
+.slpb-note { margin: 30px 4px 0; font-size: 12px; line-height: 1.5; color: var(--md-sys-color-on-surface-variant); }
 
 @media (max-width: 1000px) {
   .slpb-feature { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .slpb-lists { grid-template-columns: minmax(0, 1fr); gap: 30px; }
+}
+
+/* Month / Year, and the year page (soul-year.js) */
+.slpb-tabs { display: inline-flex; gap: 2px; margin: 0 4px 24px; padding: 3px; border-radius: 11px; border: 1px solid var(--ob-line, var(--sl-line)); background: var(--ob-well, var(--md-sys-color-surface-container)); }
+.slpb-tabs button { height: 32px; padding: 0 18px; border: 0; border-radius: 8px; background: none; color: var(--md-sys-color-on-surface-variant); font: 600 13px/1 var(--font-family); cursor: pointer; transition: background 0.15s ease, color 0.15s ease; }
+.slpb-tabs button:hover { color: var(--md-sys-color-on-surface); }
+.slpb-tabs button[aria-selected="true"] { background: rgb(from var(--sl-accent) r g b / 0.24); color: var(--md-sys-color-on-surface); }
+.slpb :is(button, .slpb-row):focus-visible { outline: 2px solid var(--sl-accent) !important; outline-offset: 2px; }
+.slpb-month:not(.open) .slpb-month-menu { visibility: hidden; }
+.slpb :is(.slpb-row-img, .slpb-feat-img)[data-letter]:not(:has(img))::before { content: attr(data-letter); display: grid; place-items: center; width: 100%; height: 100%; background: #1d1930; color: #c4b5fd; font: 700 18px/1 var(--sl-display); }
+.slpb .slpb-feat-img[data-letter]:not(:has(img))::before { font-size: 56px; }
+
+.slpb.is-year .slpb-month { margin-top: 0; }
+.slpb.is-year .slpb-month-btn { font-size: 30px; letter-spacing: -0.03em; }
+.slpb.is-year h1.slpb-month-btn { cursor: default; }
+.slpb.is-year .slpb-year { opacity: 0.85; }
+.slpb-total { margin: 20px 0 0; font-variant-numeric: tabular-nums; color: var(--md-sys-color-on-surface-variant); font-size: 20px; }
+.slpb-total strong { font: 750 clamp(64px, 9vw, 112px)/1 var(--sl-display); letter-spacing: -0.045em; margin-right: 0.08em; color: var(--md-sys-color-on-surface); }
+.slpb-facts { display: flex; flex-wrap: wrap; gap: 16px 40px; margin: 24px 0 0; }
+.slpb-facts dt { font-size: 12.5px; color: var(--md-sys-color-on-surface-variant); }
+.slpb-facts dd { margin: 4px 0 0; font-size: 16px; font-weight: 600; color: var(--md-sys-color-on-surface); font-variant-numeric: tabular-nums; }
+.slpb.is-year .slpb-lists { margin-top: 0; padding-top: 28px; border-top: 1px solid var(--ob-line, var(--sl-line)); }
+.slpb.is-year .slpb-row-stat { font-weight: 600; }
+
+.slpb-months { margin-top: 40px; }
+.slpb-bars { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; margin: 44px 0 0; padding: 0; list-style: none; }
+.slpb-bar > * { position: relative; display: block; width: 100%; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; }
+.slpb-bar button { cursor: pointer; }
+.slpb-bar-track { display: flex; align-items: flex-end; height: 120px; border-bottom: 1px solid var(--ob-line, var(--sl-line)); }
+.slpb-bar-track i { width: 100%; border-radius: 4px 4px 0 0; background: rgb(from var(--sl-accent) r g b / 0.38); transition: background 0.15s ease; }
+.slpb-bar button:is(:hover, :focus-visible) i { background: rgb(from var(--sl-accent) r g b / 0.65); }
+.slpb-bar.is-peak button i { background: var(--sl-accent); }
+.slpb-bar-name { display: block; margin-top: 8px; font-size: 12px; text-align: center; color: var(--md-sys-color-on-surface-variant); }
+.slpb-bar.is-peak .slpb-bar-name { color: var(--md-sys-color-on-surface); font-weight: 600; }
+.slpb-tip { position: absolute; left: 50%; bottom: calc(100% + 8px); z-index: 5; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.1); background: #0f0e15; color: rgba(233, 229, 245, 0.78); font-size: 12.5px; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; transform: translateX(-50%); opacity: 0; pointer-events: none; transition: opacity 0.15s ease; }
+.slpb-tip b { color: #fff; font-weight: 600; }
+.slpb-bar:first-child .slpb-tip { left: 0; transform: none; }
+.slpb-bar:last-child .slpb-tip { left: auto; right: 0; transform: none; }
+.slpb-bar button:is(:hover, :focus-visible) .slpb-tip { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .slpb, .slpb * { animation: none !important; transition: none !important; }
 }
 
 /* =====================================================================
@@ -4901,6 +4942,125 @@ body:not(.sidebar-expanded) .sl-sb-footer { display: none; }
 .sl-an-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 .sl-an-card .slc-btn:focus-visible { outline: 2px solid #8b5cf6; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .sl-an-card { transition: none; } }
+
+/* ---- New Year countdown and celebration (new-year.js) ---- */
+.sl-ny-pill {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+  height: 36px;
+  margin: 18px 2px 0;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--sl-edge, var(--sl-line));
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface-variant);
+  font: 500 12px/1 var(--font-family);
+  white-space: nowrap;
+}
+.sl-ny-pill[hidden], body.mini .sl-ny-pill { display: none; }
+.sl-ny-hat { position: absolute; top: -18px; right: -8px; width: 32px; transform: rotate(12deg); pointer-events: none; }
+/* Falls around and across the box, behind its text; the right-hand flakes keep above or below the digits, where a dot
+   would read as part of the time. With motion off the flakes simply stay where they are. */
+.sl-ny-label { position: relative; z-index: 1; }
+.sl-ny-snow { position: absolute; inset: -14px 0 -8px; pointer-events: none; }
+.sl-ny-snow i { position: absolute; border-radius: 50%; background: #f4f1ff; opacity: 0.55; animation: slNySnow 5s linear infinite; }
+body.theme-light .sl-ny-snow i { background: #a78bfa; }
+body.perf .sl-ny-snow i, html.force-reduced-motion .sl-ny-snow i { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .sl-ny-snow i { animation: none; } }
+@keyframes slNySnow {
+  0% { transform: translate(0, -14px); opacity: 0; }
+  25%, 65% { opacity: 0.8; }
+  100% { transform: translate(var(--drift), 20px); opacity: 0; }
+}
+.sl-ny-clock { position: relative; z-index: 1; display: inline-grid; place-items: center; }
+#new-year-time { display: inline-block; font: 600 14px/1 var(--sl-display); font-variant-numeric: tabular-nums; color: var(--md-sys-color-on-surface); }
+.sl-ny-pill.last #new-year-time { min-width: 24px; font-size: 20px; text-align: center; }
+.sl-ny-ring { position: absolute; width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--sl-accent); opacity: 0; pointer-events: none; }
+.sl-ny-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+body:not(.sidebar-expanded) .sl-ny-pill { justify-content: center; align-self: center; width: 60px; margin: 18px 0 8px; padding: 0; }
+body:not(.sidebar-expanded) .sl-ny-label { display: none; }
+/* Collapsed: two lines, so days and hours; the minutes line is cut off. */
+body:not(.sidebar-expanded) .sl-ny-pill:not(.last) #new-year-time { width: min-content; max-height: 2.4em; overflow: hidden; font-size: 11px; line-height: 1.2; text-align: center; white-space: normal; }
+
+.sl-ny {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  overflow: hidden;
+  background: rgba(5, 4, 10, 0.62);
+  backdrop-filter: blur(8px);
+  -webkit-app-region: no-drag;
+  opacity: 1;
+  transition: opacity 0.18s ease;
+}
+.sl-ny[open] { display: grid; place-items: center; animation: slNyFade 0.3s ease; }
+.sl-ny::backdrop { background: none; }
+.sl-ny.closing { opacity: 0; pointer-events: none; }
+.sl-ny canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; color: var(--sl-accent); }
+.sl-ny-card {
+  position: relative;
+  width: 408px;
+  max-width: 100%;
+  padding: 28px 32px 20px;
+  border-radius: 20px;
+  background: rgba(12, 12, 18, 0.98);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 32px 80px rgba(0, 0, 0, 0.7), 0 0 64px rgb(from var(--sl-accent) r g b / 0.16);
+  color: #e9e5f5;
+  text-align: center;
+  outline: none;
+  animation: slNyRise 0.7s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+body.perf .sl-ny-card { background: #0c0c12; }
+/* A 1 px ring cut out with a mask; the highlight slides in once and settles near the corner. */
+.sl-ny-rim {
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  overflow: hidden;
+  background: rgb(from var(--sl-accent) r g b / 0.34);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+.sl-ny-rim::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 24%, rgba(196, 178, 255, 0.55) 44%, rgba(240, 223, 180, 0.45) 54%, transparent 76%);
+  transform: translateX(-30%);
+  opacity: 0.6;
+  animation: slNySweep 1.5s 0.25s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.sl-ny-close { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 10px; background: none; color: rgba(233, 229, 245, 0.6); cursor: pointer; }
+.sl-ny-close:hover { background: rgba(255, 255, 255, 0.07); color: #fff; }
+.sl-ny-eyebrow { margin-bottom: 20px; font: 500 11px/16px var(--font-family); letter-spacing: 0.14em; color: rgba(233, 229, 245, 0.62); }
+.sl-ny-card h2 { margin: 0 0 12px; font: 600 32px/1.15 var(--sl-display); letter-spacing: -0.02em; color: #fff; text-wrap: balance; }
+.sl-ny-card p { margin: 0 0 24px; font: 400 15px/1.6 var(--font-family); color: rgba(233, 229, 245, 0.82); text-wrap: balance; }
+.sl-ny-rank { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 24px; padding-top: 16px; border-top: 1px solid rgba(233, 229, 245, 0.08); font: 500 12px/1 var(--font-family); color: rgba(233, 229, 245, 0.62); }
+.sl-ny-rank[hidden] { display: none; }
+.sl-ny-rank .ob-emblem { width: 24px; height: 24px; }
+.sl-ny-btn { height: 44px; padding: 0 28px; border: 0; border-radius: 12px; background: #efecf8; color: #14111f; font: 600 14px/1 var(--font-family); cursor: pointer; }
+.sl-ny-btn:hover { background: #fff; }
+.sl-ny-card button:focus-visible { outline: 2px solid var(--sl-accent) !important; outline-offset: 3px; }
+@keyframes slNyFade { from { opacity: 0; } }
+@keyframes slNyRise { from { opacity: 0; transform: translateY(20px) scale(0.96); } }
+@keyframes slNySweep { from { transform: translateX(-100%); opacity: 0; } }
+/* Reduced motion: a calm fade and a still highlight on the rim. */
+@media (prefers-reduced-motion: reduce) {
+  .sl-ny-card { animation: slNyFade 0.4s ease; }
+  .sl-ny-rim::before { animation: none; }
+}
+html.force-reduced-motion .sl-ny-card { animation: slNyFade 0.4s ease !important; }
+html.force-reduced-motion .sl-ny-rim::before { animation: none !important; }
 
 /* ---- Soulleak Cloud account card (cloud-sync.js) ---- */
 .sl-cloud-card {

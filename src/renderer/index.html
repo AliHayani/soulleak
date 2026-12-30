@@ -574,6 +574,13 @@
         </div>
 
         <div class="sidebar-bottom-spacer"></div>
+        <div class="sl-ny-pill" id="new-year-pill" title="Countdown to 2027" hidden>
+          <span class="sl-ny-snow" aria-hidden="true"><i style="left:4%;top:2px;width:3px;height:3px;animation-duration:5.2s;animation-delay:-1.1s;--drift:5px"></i><i style="left:13%;top:26px;width:2px;height:2px;animation-duration:6.4s;animation-delay:-4.0s;--drift:-4px"></i><i style="left:22%;top:12px;width:4px;height:4px;animation-duration:4.8s;animation-delay:-2.6s;--drift:6px"></i><i style="left:33%;top:34px;width:2px;height:2px;animation-duration:6.9s;animation-delay:-0.6s;--drift:5px"></i><i style="left:42%;top:5px;width:3px;height:3px;animation-duration:5.6s;animation-delay:-3.7s;--drift:-5px"></i><i style="left:52%;top:24px;width:2px;height:2px;animation-duration:6.1s;animation-delay:-5.2s;--drift:4px"></i><i style="left:61%;top:2px;width:3px;height:3px;animation-duration:5.0s;animation-delay:-1.9s;--drift:-6px"></i><i style="left:70%;top:48px;width:2px;height:2px;animation-duration:6.6s;animation-delay:-2.9s;--drift:5px"></i><i style="left:79%;top:4px;width:4px;height:4px;animation-duration:5.4s;animation-delay:-4.5s;--drift:-4px"></i><i style="left:88%;top:50px;width:2px;height:2px;animation-duration:6.2s;animation-delay:-0.3s;--drift:4px"></i><i style="left:96%;top:0px;width:3px;height:3px;animation-duration:4.9s;animation-delay:-3.2s;--drift:-5px"></i></span>
+          <svg class="sl-ny-hat" viewBox="0 0 40 34" aria-hidden="true"><path d="M6 25C8 12 16 3 25 5c7 1.5 10 6 11 12-4-3-6-3-7-1 1 3 2 6 2 9Z" fill="#7c3aed"/><path d="M25 5c7 1.5 10 6 11 12-4-3-6-3-7-1-1-5-2-8-4-11Z" fill="#5b21b6"/><circle cx="35.5" cy="18.5" r="4" fill="#f4f1ff" stroke="#d6c8ff"/><rect x="3" y="23" width="31" height="8.5" rx="4.25" fill="#f4f1ff" stroke="#d6c8ff"/><path d="M7 29.5h23" stroke="#d6c8ff" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <span class="sl-ny-label">To 2027</span>
+          <span class="sl-ny-clock"><i class="sl-ny-ring" id="new-year-ring" aria-hidden="true"></i><span id="new-year-time" role="timer" aria-live="off"></span></span>
+        </div>
+        <span class="sl-ny-live" id="new-year-live" aria-live="polite"></span>
 
         <button class="nav-item" data-view="settings" id="nav-settings" title="Settings">
           <div class="nav-indicator">
@@ -2940,6 +2947,21 @@
               </div>
             </div>
 
+            <!-- Quick Search (main/quick-search.js): the search bar that opens over any app. -->
+            <div class="setting-item">
+              <div class="setting-item-top" style="align-items: center; justify-content: space-between;">
+                <div style="display: flex; flex-direction: column; gap: 2px;">
+                  <span class="setting-name">Quick Search</span>
+                  <span class="setting-hint">Search and play from any app. While this is on, its shortcut stops working in other apps: Ctrl+K also opens search in Discord and most browsers. Some fullscreen games block it.</span>
+                  <span class="setting-hint" id="quick-search-note" role="status" style="color: var(--md-sys-color-on-surface);"></span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 12px; flex-shrink: 0;">
+                  <button class="btn-outline-pill" id="btn-quick-search-key" type="button" title="Change shortcut" style="padding: 6px 14px; font-size: calc(12px * var(--font-scale, 1));">Ctrl+K</button>
+                  <button class="effect-switch-btn" id="btn-quick-search" type="button" aria-label="Quick Search from any app"><span class="thumb"></span></button>
+                </div>
+              </div>
+            </div>
+
             <div class="setting-item">
               <div class="setting-item-top" style="align-items: center; justify-content: space-between;">
                 <span class="setting-name">Keyboard shortcuts</span>
@@ -4108,6 +4130,18 @@
     </div>
   </div>
 
+  <dialog class="sl-ny" id="new-year" aria-modal="true" aria-labelledby="new-year-title" aria-describedby="new-year-text">
+    <canvas aria-hidden="true"></canvas>
+    <div class="sl-ny-card" tabindex="-1" autofocus>
+      <span class="sl-ny-rim" aria-hidden="true"></span>
+      <button type="button" class="sl-ny-close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      <div class="sl-ny-eyebrow">SOULLEAK · NEW YEAR</div>
+      <h2 id="new-year-title">Happy New Year 2027</h2>
+      <p id="new-year-text">Thanks for spending this year's late nights with Soulleak. Go put a good song on.</p>
+      <button type="button" class="sl-ny-btn">Here's to 2027</button>
+      <div class="sl-ny-rank" id="new-year-rank" hidden><span id="new-year-emblem" aria-hidden="true"></span><span>Your rank: <span id="new-year-rank-name"></span></span></div>
+    </div>
+  </dialog>
   <div class="modal-backdrop hidden" id="android-notice-modal">
     <div class="sl-an-card" role="dialog" aria-modal="true" aria-labelledby="android-notice-title" aria-describedby="android-notice-body" tabindex="-1">
       <h3 id="android-notice-title">Soulleak Mobile is out on Android</h3>
@@ -4686,12 +4720,14 @@
   <script src="../../assets/peerjs.min.js"></script>
   <script src="lt-relay.js"></script>
   <script src="listen-together.js"></script>
+  <script src="soul-year.js"></script>
   <script src="soul-playback.js"></script>
   <script src="shell.js"></script>
   <script src="avatar-crop.js"></script>
   <script src="accounts.js"></script>
   <script src="cloud-sync.js"></script>
   <script src="android-notice.js"></script>
+  <script src="new-year.js"></script>
   <script src="settings-peek.js"></script>
   <script src="rank-emblems.js"></script>
   <script src="ascension.js"></script>
